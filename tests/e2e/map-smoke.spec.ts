@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test';
+
+test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fetches, uncertainty scaling & inspector/compare flows', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  let forecastRequestCount = 0;
+  let forecastResponseCount = 0;
+  page.on('request', (req) => {
+    if (req.url().includes('api.open-meteo.com/v1/forecast')) {
+      forecastRequestCount++;
+    }
+  });
+  page.on('response', (res) => {
+    if (res.url().includes('api.open-meteo.com/v1/forecast') && (res.ok() || res.status() === 429)) {
+      forecastResponseCount++;
+    }
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+  // Verify core branding, canvas, legend, layers, and timeline render
+  await expect(page.getByText('TARSIER')).toBeVisible();
+  await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#hc-legend-hud')).toBeVisible();
+  await expect(page.locator('#hc-uncertainty-badge')).toBeVisible();
+
+  // Wait deterministically for initial weather grid fetch response & Web Worker completion
+  await expect.poll(() => forecastResponseCount, { timeout: 18_000 }).toBeGreaterThanOrEqual(1);
+  await expect(page.getByText('Syncing…')).toHaveCount(0, { timeout: 12_000 });
+  await page.waitForTimeout(400);
+  const initialForecastCount = forecastRequestCount;
+
+  // Switch across multiple metrics — MUST trigger zero additional weather API fetches
+  await page.click('#hc-layer-mrt');
+  await expect(page.locator('#hc-legend-hud')).toContainText('Solar Mean Radiant Temp');
+
+  await page.click('#hc-layer-uhi_delta');
+  await expect(page.locator('#hc-legend-hud')).toContainText('Urban Heat Island');
+
+  await page.click('#hc-layer-wbgt');
+  await expect(page.locator('#hc-legend-hud')).toContainText('Modeled screening estimate');
+
+  await page.click('#hc-layer-utci');
+  await page.waitForTimeout(300);
+  expect(forecastRequestCount).toBe(initialForecastCount);
+
+  // Expand 10 UTCI stress bands in legend
+  await page.click('#hc-stress-key-toggle');
+  await expect(page.locator('#hc-legend-hud')).toContainText('Extreme Heat Stress');
+  await expect(page.locator('#hc-legend-hud')).toContainText('No Thermal Stress');
+
+  // Hover across map center -> Legend needle & HoverTooltip should appear and move
+  const box = await page.locator('#hc-map-canvas').boundingBox();
+  if (box) {
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await expect(page.locator('#hc-hover-tooltip')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#hc-legend-needle')).toBeVisible({ timeout: 5000 });
+
+    // Click map -> InspectorCard opens with all 3 tabs
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#hc-inspector-card')).toContainText('Going Out');
+
+    await page.click('#hc-tab-uhi');
+    await expect(page.locator('#hc-inspector-card')).toContainText('Local Climate Zone');
+
+    await page.click('#hc-tab-livability');
+    await expect(page.locator('#hc-inspector-card')).toContainText('Thermal Livability Score');
+
+    // Pin first location to Compare
+    await page.click('#hc-pin-compare-btn');
+
+    // Click a second spot and pin to Compare -> CompareDrawer opens automatically
+    await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.55);
+    await page.waitForTimeout(300);
+    await page.click('#hc-pin-compare-btn');
+    await expect(page.locator('#hc-compare-drawer')).toBeVisible({ timeout: 5000 });
+    await page.click('#hc-close-compare-btn');
+  }
+
+  // Test horizon progression & uncertainty % increase (48h -> 14d -> 2050)
+  const badge48 = await page.locator('#hc-uncertainty-badge').innerText();
+  const pct48 = Number(badge48.match(/(\d+)%/)?.[1] ?? 0);
+
+  await page.click('#hc-horizon-14d');
+  await page.waitForTimeout(1800);
+  const sliderMax14 = await page.locator('#hc-time-slider').getAttribute('max');
+  await page.locator('#hc-time-slider').fill(String(Number(sliderMax14 ?? 300)));
+  await page.waitForTimeout(300);
+  const badge14 = await page.locator('#hc-uncertainty-badge').innerText();
+  const pct14 = Number(badge14.match(/(\d+)%/)?.[1] ?? 0);
+  expect(pct14).toBeGreaterThan(pct48);
+
+  await page.click('#hc-horizon-2050');
+  await page.waitForTimeout(600);
+  const badge2050 = await page.locator('#hc-uncertainty-badge').innerText();
+  const pct2050 = Number(badge2050.match(/(\d+)%/)?.[1] ?? 0);
+  expect(pct2050).toBeGreaterThanOrEqual(45);
+
+  // Toggle 3D mode & Dark basemap style
+  await page.click('#hc-3d-btn');
+  await expect(page.locator('#hc-3d-btn')).toHaveAttribute('aria-pressed', 'true');
+
+  expect(pageErrors).toEqual([]);
+});

@@ -1,0 +1,192 @@
+export type MetricId =
+  | 'utci'
+  | 'mrt'
+  | 'uhi_delta'
+  | 'air_temp'
+  | 'heat_index'
+  | 'apparent_temp'
+  | 'wet_bulb'
+  | 'wbgt'
+  | 'dew_point';
+
+export type TemperatureUnit = 'C' | 'F';
+export type WindUnit = 'ms' | 'kmh' | 'mph';
+export type ColorRenderMode = 'continuous' | 'categorical';
+export type ExposureMode = 'sun' | 'shade';
+export type ProjectionHorizon = '48h' | '7d' | '14d' | '2035' | '2050';
+export type ClimateScenario = 'ssp245' | 'ssp585';
+
+export interface UTCIValidityFlags {
+  ta_out_of_range: boolean;
+  dmrt_out_of_range: boolean;
+  wind_calm_clamped: boolean;
+  wind_high_clamped: boolean;
+  pa_out_of_range: boolean;
+}
+
+export interface UTCIStressCategory {
+  id: -5 | -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4;
+  minC: number;
+  maxC: number;
+  label: string;
+  shortLabel: string;
+  hex: string;
+  rgb: readonly [number, number, number];
+  guidance: string;
+}
+
+export interface UTCIResult {
+  utciC: number;
+  category: UTCIStressCategory;
+  clamped: boolean;
+  flags: UTCIValidityFlags;
+}
+
+export interface SolarPosition {
+  altitudeDeg: number;
+  azimuthDeg: number;
+  zenithDeg: number;
+  isDaylight: boolean;
+}
+
+export interface UrbanMorphologyCell {
+  /** Fraction [0, 1] covered by building footprints */
+  buildingDensity: number;
+  /** Mean building height in meters */
+  meanHeightM: number;
+  /** Fraction [0, 1] impervious roads/plazas/pavement */
+  imperviousFraction: number;
+  /** Fraction [0, 1] parks, greenery, forest, grass */
+  vegetationFraction: number;
+  /** Fraction [0, 1] rivers, lakes, coast, water bodies */
+  waterFraction: number;
+  /** Effective Sky View Factor [0.15, 1.0] */
+  svf: number;
+  /** Whether real vector tile features informed this cell */
+  hasVectorDetail: boolean;
+}
+
+export interface BuildingFootprint {
+  id: string;
+  /** Exterior ring in [lng, lat] coordinates */
+  ring: Array<[number, number]>;
+  /** Height in meters */
+  heightM: number;
+  minHeightM: number;
+}
+
+export interface MicroclimateRayResult {
+  fSun: number;
+  svf: number;
+  inBuildingShadow: boolean;
+  castingBuildingHeightM: number | null;
+}
+
+export interface UHIDecomposition {
+  canopyDeltaC: number;
+  radiantSurfaceGain: number;
+  groundAlbedo: number;
+  groundHeatingCoeff: number;
+  parkCoolingC: number;
+  waterCoolingC: number;
+  windDampingFactor: number;
+  cloudDampingFactor: number;
+  svfEffective: number;
+  lczLabel: string;
+  totalAirDeltaC: number;
+}
+
+export interface EnsembleSpreadSample {
+  sigmaTaC: number;
+  sigmaRhPct: number;
+  sigmaV10Ms: number;
+  sigmaGhiWm2: number;
+}
+
+export type ConfidenceTier = 'Very High' | 'High' | 'Moderate' | 'Low' | 'Speculative';
+export type UncertaintySource = 'ensemble' | 'skill-decay' | 'climate-scenario';
+
+export interface UncertaintyResult {
+  sigmaC: number;
+  sigmaObsC: number;
+  sigmaModelC: number;
+  sigmaRegimeC: number;
+  p10C: number;
+  p50C: number;
+  p90C: number;
+  /** % likelihood actual UTCI differs from forecast by > toleranceC (default 2.0 °C) */
+  missProbabilityPct: number;
+  /** % likelihood true UTCI shifts into a different stress category */
+  bandShiftProbabilityPct: number;
+  toleranceC: number;
+  confidenceTier: ConfidenceTier;
+  source: UncertaintySource;
+  summary: string;
+}
+
+export interface HourlyThermalPoint {
+  utcMs: number;
+  isoUtc: string;
+  taC: number;
+  taUhiC: number;
+  rhPct: number;
+  v10Ms: number;
+  ghiWm2: number;
+  dniWm2: number;
+  dhiWm2: number;
+  cloudCoverPct: number;
+  tmrtC: number;
+  utciC: number;
+  utciShadeC: number;
+  heatIndexC: number;
+  apparentTempC: number;
+  wetBulbC: number;
+  wbgtC: number;
+  dewPointC: number;
+  uhiDeltaC: number;
+  uncertainty: UncertaintyResult;
+}
+
+export type ActivityRating = 'Ideal' | 'Caution' | 'Avoid';
+
+export interface GoingOutAdvice {
+  bestWindowLabel: string;
+  bestWindowUtciC: number;
+  peakHazardLabel: string;
+  peakHazardUtciC: number;
+  walkRating: ActivityRating;
+  runRating: ActivityRating;
+  commuteRating: ActivityRating;
+  sunVsShadeDeltaC: number;
+  headline: string;
+  tip: string;
+  reliabilityNote: string | null;
+}
+
+export interface LivabilityProfile {
+  score: number;
+  verdict: string;
+  comfortHoursPct: number;
+  nightRecoveryMeanC: number;
+  humidBurdenPct: number;
+  uhiPenaltyPts: number;
+  projected2035UtciMeanC: number;
+  projected2050UtciMeanC: number;
+  extremeHeatDaysCurrentEst: number;
+  extremeHeatDays2050Est: number;
+  extremeHeatDays2050Range: [number, number];
+  summary: string;
+}
+
+export interface MetricMetadata {
+  id: MetricId;
+  name: string;
+  shortName: string;
+  group: 'comfort' | 'urban' | 'atmospheric';
+  unit: '°C' | 'Δ°C';
+  domain: [number, number];
+  ticks: number[];
+  description: string;
+  isDelta?: boolean;
+  disclaimer?: string;
+}

@@ -1,0 +1,271 @@
+import { computeAuxiliaryIndices } from './indices';
+import { computeSolarMRT } from './mrt';
+import { getSolarPosition } from './solar';
+import type { EnsembleSpreadSample, MetricId, UrbanMorphologyCell } from './types';
+import { computeUrbanHeatIsland, RURAL_OPEN_MORPHOLOGY } from './uhi';
+import { computeForecastUncertainty, projectClimateHorizon } from './uncertainty';
+import { computeUTCI } from './utci';
+import type {
+  EnsembleSpreadGridPayload,
+  ThermalComputeRequest,
+  ThermalWorkerResponse,
+} from './workerTypes';
+
+function sampleEnsembleNearestOrBilinear(
+  ensemble: EnsembleSpreadGridPayload | null,
+  hourIdx: number,
+  u: number,
+  v: number
+): EnsembleSpreadSample | null {
+  if (!ensemble || ensemble.width < 1 || ensemble.height < 1) return null;
+  const ew = ensemble.width;
+  const eh = ensemble.height;
+  const maxHours = Math.floor(ensemble.sigmaTaC.length / (ew * eh));
+  if (hourIdx >= maxHours) return null;
+
+  const gx = Math.max(0, Math.min(ew - 1, u * (ew - 1)));
+  const gy = Math.max(0, Math.min(eh - 1, v * (eh - 1)));
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const x1 = Math.min(ew - 1, x0 + 1);
+  const y1 = Math.min(eh - 1, y0 + 1);
+  const tx = gx - x0;
+  const ty = gy - y0;
+
+  const hOffset = hourIdx * ew * eh;
+  const bilerp = (arr: Float32Array): number => {
+    const a = arr[hOffset + y0 * ew + x0] ?? 0;
+    const b = arr[hOffset + y0 * ew + x1] ?? a;
+    const c = arr[hOffset + y1 * ew + x0] ?? a;
+    const d = arr[hOffset + y1 * ew + x1] ?? a;
+    return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+  };
+
+  return {
+    sigmaTaC: bilerp(ensemble.sigmaTaC),
+    sigmaRhPct: bilerp(ensemble.sigmaRhPct),
+    sigmaV10Ms: bilerp(ensemble.sigmaV10Ms),
+    sigmaGhiWm2: bilerp(ensemble.sigmaGhiWm2),
+  };
+}
+
+export function runThermalGridComputation(req: ThermalComputeRequest) {
+  const { weather, ensemble, morphology, options } = req;
+  const { width, height, bounds } = weather;
+  const hoursCount = weather.timestampsUtcMs.length;
+  const cellCount = width * height;
+  const totalCount = hoursCount * cellCount;
+
+  const metrics: Record<MetricId, Float32Array> = {
+    utci: new Float32Array(totalCount),
+    mrt: new Float32Array(totalCount),
+    uhi_delta: new Float32Array(totalCount),
+    air_temp: new Float32Array(totalCount),
+    heat_index: new Float32Array(totalCount),
+    apparent_temp: new Float32Array(totalCount),
+    wet_bulb: new Float32Array(totalCount),
+    wbgt: new Float32Array(totalCount),
+    dew_point: new Float32Array(totalCount),
+  };
+
+  const missProbabilityPct = new Float32Array(totalCount);
+  const sigmaC = new Float32Array(totalCount);
+  const hourlyMeanMissPct = new Float32Array(hoursCount);
+  const hourlyMeanSigmaC = new Float32Array(hoursCount);
+
+  const isClimate = options.horizon === '2035' || options.horizon === '2050';
+  const climateYear: 2035 | 2050 = options.horizon === '2035' ? 2035 : 2050;
+  const fSun = options.exposureMode === 'sun' ? 1.0 : 0.0;
+
+  for (let h = 0; h < hoursCount; h++) {
+    const utcMs = weather.timestampsUtcMs[h]!;
+    const leadHours = Math.max(0, (utcMs - options.referenceNowUtcMs) / 3_600_000);
+    let missSum = 0;
+    let sigmaSum = 0;
+    let validCount = 0;
+
+    for (let y = 0; y < height; y++) {
+      const vNorm = height > 1 ? y / (height - 1) : 0.5;
+      for (let x = 0; x < width; x++) {
+        const uNorm = width > 1 ? x / (width - 1) : 0.5;
+        const cellIdx = y * width + x;
+        const idx = h * cellCount + cellIdx;
+
+        const taRaw = weather.taC[idx]!;
+        const rhRaw = weather.rhPct[idx]!;
+        const v10Raw = weather.v10Ms[idx]!;
+        const ghiRaw = weather.ghiWm2[idx]!;
+        const dniRaw = weather.dniWm2[idx]!;
+        const dhiRaw = weather.dhiWm2[idx]!;
+        const cloudRaw = weather.cloudCoverPct[idx]!;
+
+        if (!Number.isFinite(taRaw) || !Number.isFinite(rhRaw)) {
+          (Object.keys(metrics) as MetricId[]).forEach((m) => {
+            metrics[m][idx] = NaN;
+          });
+          missProbabilityPct[idx] = NaN;
+          sigmaC[idx] = NaN;
+          continue;
+        }
+
+        const lat = weather.lats[cellIdx]!;
+        const lng = weather.lngs[cellIdx]!;
+        const solar = getSolarPosition(lat, lng, utcMs);
+        const utcDate = new Date(utcMs);
+        const utcHour = utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60;
+        const localSolarHour = ((utcHour + lng / 15) % 24 + 24) % 24;
+
+        const morph: UrbanMorphologyCell =
+          morphology?.cells[cellIdx] ?? RURAL_OPEN_MORPHOLOGY;
+
+        const uhi = computeUrbanHeatIsland({
+          morphology: morph,
+          taC: taRaw,
+          v10Ms: v10Raw,
+          cloudCoverPct: cloudRaw,
+          ghiWm2: ghiRaw,
+          solarAltitudeDeg: solar.altitudeDeg,
+          localSolarHour,
+        });
+
+        const uhiAirDelta = options.uhiEnabled ? uhi.totalAirDeltaC : 0;
+        const taEffective = taRaw + uhiAirDelta;
+        const svfEffective = options.uhiEnabled ? uhi.svfEffective : 1.0;
+        const groundAlbedo = options.uhiEnabled ? uhi.groundAlbedo : 0.2;
+        const groundHeatingCoeff = options.uhiEnabled ? uhi.groundHeatingCoeff : 0.015;
+
+        metrics.uhi_delta[idx] = uhi.totalAirDeltaC;
+
+        if (isClimate) {
+          const proj = projectClimateHorizon({
+            taC: taEffective,
+            rhPct: rhRaw,
+            v10Ms: v10Raw,
+            ghiWm2: ghiRaw,
+            dniWm2: dniRaw,
+            dhiWm2: dhiRaw,
+            cloudCoverPct: cloudRaw,
+            lat,
+            lng,
+            utcMs,
+            uhiAirDeltaC: uhiAirDelta,
+            groundAlbedo,
+            groundHeatingCoeff,
+            fSun,
+            svf: svfEffective,
+            year: climateYear,
+            scenario: options.climateScenario,
+          });
+          metrics.air_temp[idx] = proj.taProjectedC;
+          metrics.mrt[idx] = proj.tmrtProjectedC;
+          metrics.utci[idx] = proj.utciProjectedC;
+          metrics.heat_index[idx] = proj.heatIndexProjectedC;
+          metrics.apparent_temp[idx] = proj.apparentTempProjectedC;
+          metrics.wet_bulb[idx] = proj.wetBulbProjectedC;
+          metrics.wbgt[idx] = proj.wbgtProjectedC;
+          metrics.dew_point[idx] = proj.dewPointProjectedC;
+          missProbabilityPct[idx] = proj.uncertainty.missProbabilityPct;
+          sigmaC[idx] = proj.uncertainty.sigmaC;
+          missSum += proj.uncertainty.missProbabilityPct;
+          sigmaSum += proj.uncertainty.sigmaC;
+          validCount++;
+        } else {
+          const tmrt = computeSolarMRT({
+            taC: taEffective,
+            ghiWm2: ghiRaw,
+            dniWm2: dniRaw,
+            dhiWm2: dhiRaw,
+            cloudCoverPct: cloudRaw,
+            solarAltitudeDeg: solar.altitudeDeg,
+            fSun,
+            svf: svfEffective,
+            groundAlbedo,
+            groundHeatingCoeff,
+          });
+
+          const utciRes = computeUTCI(taEffective, tmrt, v10Raw, rhRaw);
+          const aux = computeAuxiliaryIndices(taEffective, rhRaw, tmrt, v10Raw);
+
+          metrics.air_temp[idx] = taEffective;
+          metrics.mrt[idx] = tmrt;
+          metrics.utci[idx] = utciRes.utciC;
+          metrics.heat_index[idx] = aux.heatIndexC;
+          metrics.apparent_temp[idx] = aux.apparentTempC;
+          metrics.wet_bulb[idx] = aux.wetBulbC;
+          metrics.wbgt[idx] = aux.wbgtC;
+          metrics.dew_point[idx] = aux.dewPointC;
+
+          const ensSample = sampleEnsembleNearestOrBilinear(ensemble, h, uNorm, vNorm);
+          const unc = computeForecastUncertainty({
+            utciC: utciRes.utciC,
+            leadHours,
+            cloudCoverPct: cloudRaw,
+            ghiWm2: ghiRaw,
+            uhiEnabled: options.uhiEnabled,
+            zoom: weather.zoom,
+            ensembleSpread: ensSample,
+          });
+
+          missProbabilityPct[idx] = unc.missProbabilityPct;
+          sigmaC[idx] = unc.sigmaC;
+          missSum += unc.missProbabilityPct;
+          sigmaSum += unc.sigmaC;
+          validCount++;
+        }
+      }
+    }
+
+    hourlyMeanMissPct[h] = validCount > 0 ? missSum / validCount : 0;
+    hourlyMeanSigmaC[h] = validCount > 0 ? sigmaSum / validCount : 0;
+  }
+
+  return {
+    jobId: req.jobId,
+    bounds,
+    width,
+    height,
+    hoursCount,
+    timestampsUtcMs: weather.timestampsUtcMs,
+    hourlyIsoUtc: weather.hourlyIsoUtc,
+    metrics,
+    missProbabilityPct,
+    sigmaC,
+    hourlyMeanMissPct,
+    hourlyMeanSigmaC,
+    usedEnsemble: Boolean(ensemble && !isClimate),
+  };
+}
+
+// Web Worker message listener (only active when running inside a DedicatedWorkerGlobalScope)
+const workerSelf =
+  typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: unknown }).postMessage === 'function'
+    ? (self as unknown as {
+        onmessage: ((ev: MessageEvent<ThermalComputeRequest>) => void) | null;
+        postMessage: (msg: ThermalWorkerResponse, transfer?: Transferable[]) => void;
+      })
+    : null;
+
+if (workerSelf && typeof window === 'undefined') {
+  workerSelf.onmessage = (event: MessageEvent<ThermalComputeRequest>) => {
+    const req = event.data;
+    if (!req || req.type !== 'compute') return;
+    try {
+      const result = runThermalGridComputation(req);
+      const transferables: Transferable[] = [
+        result.timestampsUtcMs.buffer,
+        result.missProbabilityPct.buffer,
+        result.sigmaC.buffer,
+        result.hourlyMeanMissPct.buffer,
+        result.hourlyMeanSigmaC.buffer,
+        ...Object.values(result.metrics).map((arr) => arr.buffer),
+      ];
+      workerSelf.postMessage({ type: 'computed', result }, transferables);
+    } catch (err) {
+      workerSelf.postMessage({
+        type: 'error',
+        jobId: req.jobId,
+        message: err instanceof Error ? err.message : 'Thermal worker computation failed',
+      });
+    }
+  };
+}

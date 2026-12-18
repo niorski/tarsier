@@ -1,0 +1,218 @@
+[
+  {
+    "name": "reference_neutral",
+    "ta": 20.0,
+    "tmrt": 20.0,
+    "v10": 0.5,
+    "rh": 50.0,
+    "expected_utci": 19.847649,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "warm_sunlit",
+    "ta": 30.0,
+    "tmrt": 40.0,
+    "v10": 1.0,
+    "rh": 60.0,
+    "expected_utci": 33.725289,
+    "stress_category": "strong heat stress"
+  },
+  {
+    "name": "cold_windy",
+    "ta": -5.0,
+    "tmrt": -5.0,
+    "v10": 5.0,
+    "rh": 80.0,
+    "expected_utci": -20.977081,
+    "stress_category": "strong cold stress"
+  },
+  {
+    "name": "extreme_cold_calm",
+    "ta": -40.0,
+    "tmrt": -40.0,
+    "v10": 0.5,
+    "rh": 40.0,
+    "expected_utci": -39.036841,
+    "stress_category": "very strong cold stress"
+  },
+  {
+    "name": "extreme_cold_windy",
+    "ta": -35.0,
+    "tmrt": -38.0,
+    "v10": 12.0,
+    "rh": 70.0,
+    "expected_utci": -65.721386,
+    "stress_category": "extreme cold stress"
+  },
+  {
+    "name": "very_strong_cold",
+    "ta": -22.0,
+    "tmrt": -24.0,
+    "v10": 6.5,
+    "rh": 75.0,
+    "expected_utci": -44.984381,
+    "stress_category": "extreme cold stress"
+  },
+  {
+    "name": "strong_cold_sunlit",
+    "ta": -12.0,
+    "tmrt": 10.0,
+    "v10": 4.0,
+    "rh": 65.0,
+    "expected_utci": -19.651892,
+    "stress_category": "strong cold stress"
+  },
+  {
+    "name": "moderate_cold",
+    "ta": 2.0,
+    "tmrt": 0.0,
+    "v10": 3.5,
+    "rh": 70.0,
+    "expected_utci": -7.364665,
+    "stress_category": "moderate cold stress"
+  },
+  {
+    "name": "slight_cold",
+    "ta": 8.0,
+    "tmrt": 8.0,
+    "v10": 2.5,
+    "rh": 60.0,
+    "expected_utci": 3.758658,
+    "stress_category": "slight cold stress"
+  },
+  {
+    "name": "cool_comfort",
+    "ta": 14.0,
+    "tmrt": 18.0,
+    "v10": 1.5,
+    "rh": 55.0,
+    "expected_utci": 14.138829,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "temperate_sunlit",
+    "ta": 22.0,
+    "tmrt": 38.0,
+    "v10": 2.0,
+    "rh": 45.0,
+    "expected_utci": 24.688515,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "moderate_heat_dry",
+    "ta": 28.0,
+    "tmrt": 34.0,
+    "v10": 2.5,
+    "rh": 30.0,
+    "expected_utci": 27.044361,
+    "stress_category": "moderate heat stress"
+  },
+  {
+    "name": "moderate_heat_humid",
+    "ta": 26.5,
+    "tmrt": 28.0,
+    "v10": 0.8,
+    "rh": 85.0,
+    "expected_utci": 29.684272,
+    "stress_category": "moderate heat stress"
+  },
+  {
+    "name": "strong_heat_tropical",
+    "ta": 32.0,
+    "tmrt": 50.0,
+    "v10": 1.2,
+    "rh": 72.0,
+    "expected_utci": 39.325285,
+    "stress_category": "very strong heat stress"
+  },
+  {
+    "name": "strong_heat_breezy",
+    "ta": 34.0,
+    "tmrt": 48.0,
+    "v10": 4.5,
+    "rh": 55.0,
+    "expected_utci": 36.496859,
+    "stress_category": "strong heat stress"
+  },
+  {
+    "name": "very_strong_heat_manila",
+    "ta": 35.0,
+    "tmrt": 60.0,
+    "v10": 1.0,
+    "rh": 68.0,
+    "expected_utci": 45.019192,
+    "stress_category": "very strong heat stress"
+  },
+  {
+    "name": "very_strong_heat_phoenix",
+    "ta": 42.0,
+    "tmrt": 66.0,
+    "v10": 2.5,
+    "rh": 15.0,
+    "expected_utci": 47.349504,
+    "stress_category": "extreme heat stress"
+  },
+  {
+    "name": "extreme_heat_arid",
+    "ta": 46.0,
+    "tmrt": 72.0,
+    "v10": 1.5,
+    "rh": 12.0,
+    "expected_utci": 51.982995,
+    "stress_category": "extreme heat stress"
+  },
+  {
+    "name": "extreme_heat_humid",
+    "ta": 37.0,
+    "tmrt": 62.0,
+    "v10": 0.7,
+    "rh": 70.0,
+    "expected_utci": 49.413729,
+    "stress_category": "extreme heat stress"
+  },
+  {
+    "name": "high_wind_bound",
+    "ta": 12.0,
+    "tmrt": 12.0,
+    "v10": 17.0,
+    "rh": 50.0,
+    "expected_utci": -16.516003,
+    "stress_category": "strong cold stress"
+  },
+  {
+    "name": "calm_wind_bound",
+    "ta": 25.0,
+    "tmrt": 25.0,
+    "v10": 0.5,
+    "rh": 50.0,
+    "expected_utci": 24.85438,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "low_dmrt_shade",
+    "ta": 18.0,
+    "tmrt": 8.0,
+    "v10": 3.0,
+    "rh": 60.0,
+    "expected_utci": 11.115922,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "high_dmrt_alpine",
+    "ta": 5.0,
+    "tmrt": 45.0,
+    "v10": 1.5,
+    "rh": 35.0,
+    "expected_utci": 17.555609,
+    "stress_category": "no thermal stress"
+  },
+  {
+    "name": "high_vapor_pressure",
+    "ta": 33.0,
+    "tmrt": 35.0,
+    "v10": 1.0,
+    "rh": 90.0,
+    "expected_utci": 42.197847,
+    "stress_category": "very strong heat stress"
+  }
+]

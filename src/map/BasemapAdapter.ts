@@ -1,0 +1,71 @@
+import type { ContourCollection } from '../thermal/interpolate';
+import type { BuildingFootprint, ColorRenderMode, MetricId, UrbanMorphologyCell } from '../thermal/types';
+import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
+
+export type MapTheme = 'light' | 'detailed' | 'dark' | 'satellite';
+
+export interface ViewportBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  zoom: number;
+  center: [number, number]; // [lng, lat]
+  pitch: number;
+  bearing: number;
+}
+
+export interface ThermalGridOverlayInput {
+  bounds: [number, number, number, number]; // [west, south, east, north]
+  width: number;
+  height: number;
+  values: Float32Array; // Row-major canonical scalar values (row 0 = south, row H-1 = north)
+  missProbabilityPct: Float32Array | null;
+  metricId: MetricId;
+  colorMode: ColorRenderMode;
+  colorblindSafe: boolean;
+  opacity: number;
+  showUncertaintyHatch: boolean;
+}
+
+export interface MapPin {
+  id: string;
+  lngLat: [number, number];
+  kind: 'primary' | 'compare';
+  label: string;
+  colorHex?: string;
+}
+
+export interface BasemapAdapter {
+  readonly providerId: 'maplibre' | 'google' | 'apple';
+  mount(
+    container: HTMLElement,
+    initialCenter: [number, number],
+    initialZoom: number,
+    initialTheme: MapTheme
+  ): Promise<void>;
+  unmount(): void;
+  setStyle(theme: MapTheme): void;
+  flyTo(lngLat: [number, number], zoom?: number): void;
+  set3DMode(enabled: boolean): void;
+  setTerrainEnabled(enabled: boolean): void;
+  setSunPosition(azimuthDeg: number, altitudeDeg: number): void;
+  setThermalOverlay(input: ThermalGridOverlayInput | null): void;
+  setContours(geojson: ContourCollection | null, theme: MapTheme): void;
+  setBuildingShadows(geojson: { type: 'FeatureCollection'; features: unknown[] } | null): void;
+  setPins(pins: MapPin[]): void;
+  getViewportBounds(): ViewportBounds | null;
+  sampleUrbanMorphologyGrid(
+    bounds: [number, number, number, number],
+    width: number,
+    height: number
+  ): UrbanMorphologyGridPayload | null;
+  sampleUrbanMorphologyAt(lngLat: [number, number]): UrbanMorphologyCell;
+  getNearbyBuildings(lngLat: [number, number], radiusM?: number): BuildingFootprint[];
+  getViewportBuildings(limit?: number): BuildingFootprint[];
+  captureCanvasDataUrl(): string | null;
+  onViewportSettled(cb: (bounds: ViewportBounds) => void): () => void;
+  onStyleReady(cb: () => void): () => void;
+  onPointerMove(cb: (info: { lngLat: [number, number]; point: [number, number] } | null) => void): () => void;
+  onClick(cb: (lngLat: [number, number]) => void): () => void;
+}
