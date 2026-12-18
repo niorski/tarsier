@@ -62,12 +62,13 @@ function approxRingAreaM2(ring: Array<[number, number]>): number {
   return Math.abs(area) * 0.5;
 }
 
-function findVectorSourceId(map: MapLibreMap): string | null {
+function findVectorSource(map: MapLibreMap): { sourceId: string; buildingLayer: string } | null {
   const style = map.getStyle();
   if (!style?.sources) return null;
-  if ('openmaptiles' in style.sources) return 'openmaptiles';
-  if ('hc-openfreemap' in style.sources) return 'hc-openfreemap';
-  if ('carto' in style.sources) return 'carto';
+  if ('openmaptiles' in style.sources) return { sourceId: 'openmaptiles', buildingLayer: 'building' };
+  if ('hc-openfreemap' in style.sources) return { sourceId: 'hc-openfreemap', buildingLayer: 'building' };
+  if ('protomaps' in style.sources) return { sourceId: 'protomaps', buildingLayer: 'buildings' };
+  if ('carto' in style.sources) return { sourceId: 'carto', buildingLayer: 'building' };
   return null;
 }
 
@@ -121,7 +122,7 @@ export function sampleMorphologyAtLngLat(
   ];
 
   // Query rendered features across style layers when visible, plus source features
-  const sourceId = findVectorSourceId(map);
+  const vecSource = findVectorSource(map);
   let buildingCount = 0;
   let heightSum = 0;
   let buildingAreaSum = 0;
@@ -135,7 +136,9 @@ export function sampleMorphologyAtLngLat(
     for (const f of rendered) {
       const sl = (f as unknown as { sourceLayer?: string }).sourceLayer ?? '';
       const cls = String((f.properties as Record<string, unknown> | undefined)?.class ?? '');
-      if (sl === 'building' || f.layer?.id.includes('building')) {
+      const kind = String((f.properties as Record<string, unknown> | undefined)?.kind ?? '');
+      const landCls = cls || kind;
+      if (sl === 'building' || sl === 'buildings' || f.layer?.id.includes('building')) {
         hasVectorDetail = true;
         buildingCount++;
         const { heightM } = extractBuildingHeightM(f);
@@ -147,9 +150,9 @@ export function sampleMorphologyAtLngLat(
         hasWater = true;
       } else if (sl === 'park' || sl === 'landcover' || sl === 'landuse') {
         hasVectorDetail = true;
-        if (sl === 'park' || isParkOrGreenClass(cls)) {
+        if (sl === 'park' || isParkOrGreenClass(landCls)) {
           hasPark = true;
-        } else if (isImperviousClass(cls)) {
+        } else if (isImperviousClass(landCls)) {
           hasUrbanLanduse = true;
         }
       }
@@ -158,10 +161,12 @@ export function sampleMorphologyAtLngLat(
     // Fallback below if style is still loading
   }
 
-  // Also query OpenFreeMap source directly when zoom >= 12 in case building layer is subtle
-  if (sourceId && zoom >= 12 && buildingCount === 0) {
+  // Also query vector source directly when zoom >= 12 in case building layer is subtle
+  if (vecSource && zoom >= 12 && buildingCount === 0) {
     try {
-      const bFeatures = map.querySourceFeatures(sourceId, { sourceLayer: 'building' });
+      const bFeatures = map.querySourceFeatures(vecSource.sourceId, {
+        sourceLayer: vecSource.buildingLayer,
+      });
       const radiusDeg = 0.0028;
       for (const f of bFeatures) {
         const ring = extractPolygonRing(f);
@@ -258,8 +263,8 @@ export function extractNearbyBuildings(
 ): BuildingFootprint[] {
   if (map.getZoom() < 13.5) return [];
 
-  const sourceId = findVectorSourceId(map);
-  if (!sourceId) return [];
+  const vecSource = findVectorSource(map);
+  if (!vecSource) return [];
 
   const dLat = radiusM / METERS_PER_DEG_LAT;
   const dLng = radiusM / Math.max(10, METERS_PER_DEG_LAT * Math.cos(lngLat[1] * DEG_TO_RAD));
@@ -268,7 +273,9 @@ export function extractNearbyBuildings(
   const out: BuildingFootprint[] = [];
 
   try {
-    const raw = map.querySourceFeatures(sourceId, { sourceLayer: 'building' });
+    const raw = map.querySourceFeatures(vecSource.sourceId, {
+      sourceLayer: vecSource.buildingLayer,
+    });
     for (let idx = 0; idx < raw.length; idx++) {
       const f = raw[idx]!;
       const ring = extractPolygonRing(f);
@@ -304,8 +311,8 @@ export function extractViewportBuildings(
   limit = 220
 ): BuildingFootprint[] {
   if (map.getZoom() < 14.5) return [];
-  const sourceId = findVectorSourceId(map);
-  if (!sourceId) return [];
+  const vecSource = findVectorSource(map);
+  if (!vecSource) return [];
 
   const b = map.getBounds();
   const west = b.getWest();
@@ -316,7 +323,9 @@ export function extractViewportBuildings(
   const seen = new Set<string>();
   const out: BuildingFootprint[] = [];
   try {
-    const raw = map.querySourceFeatures(sourceId, { sourceLayer: 'building' });
+    const raw = map.querySourceFeatures(vecSource.sourceId, {
+      sourceLayer: vecSource.buildingLayer,
+    });
     for (const f of raw) {
       const ring = extractPolygonRing(f);
       if (!ring) continue;

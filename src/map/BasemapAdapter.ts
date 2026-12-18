@@ -37,7 +37,7 @@ export interface MapPin {
 }
 
 export interface BasemapAdapter {
-  readonly providerId: 'maplibre' | 'google' | 'apple';
+  readonly providerId: 'maplibre' | 'canvas2d' | 'google' | 'apple';
   mount(
     container: HTMLElement,
     initialCenter: [number, number],

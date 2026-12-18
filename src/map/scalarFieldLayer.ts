@@ -99,23 +99,37 @@ void main() {
   float normVal = 0.0;
   float bilinearVal = mix(mix(c00.x, c10.x, f.x), mix(c01.x, c11.x, f.x), f.y);
 
-  // Check outer 4x4 taps for bicubic Catmull-Rom smoothing
-  float rowVals[4];
-  bool canBicubic = true;
-  for (int dy = -1; dy <= 2; dy++) {
-    vec3 s0 = sampleTexel(iBase + vec2(-1.0, float(dy)));
-    vec3 s1 = sampleTexel(iBase + vec2( 0.0, float(dy)));
-    vec3 s2 = sampleTexel(iBase + vec2( 1.0, float(dy)));
-    vec3 s3 = sampleTexel(iBase + vec2( 2.0, float(dy)));
-    if (min(min(s0.y, s1.y), min(s2.y, s3.y)) < 0.5) {
-      canBicubic = false;
-      break;
-    }
-    rowVals[dy + 1] = catmullRom(s0.x, s1.x, s2.x, s3.x, f.x);
-  }
+  // Explicit 4-row Catmull-Rom bicubic sampling (no dynamic array indexing for strict ANGLE/Metal GPUs)
+  vec3 s00 = sampleTexel(iBase + vec2(-1.0, -1.0));
+  vec3 s10 = sampleTexel(iBase + vec2( 0.0, -1.0));
+  vec3 s20 = sampleTexel(iBase + vec2( 1.0, -1.0));
+  vec3 s30 = sampleTexel(iBase + vec2( 2.0, -1.0));
 
-  if (canBicubic) {
-    normVal = clamp(catmullRom(rowVals[0], rowVals[1], rowVals[2], rowVals[3], f.y), 0.0, 1.0);
+  vec3 s01 = sampleTexel(iBase + vec2(-1.0,  0.0));
+  vec3 s31 = sampleTexel(iBase + vec2( 2.0,  0.0));
+
+  vec3 s02 = sampleTexel(iBase + vec2(-1.0,  1.0));
+  vec3 s32 = sampleTexel(iBase + vec2( 2.0,  1.0));
+
+  vec3 s03 = sampleTexel(iBase + vec2(-1.0,  2.0));
+  vec3 s13 = sampleTexel(iBase + vec2( 0.0,  2.0));
+  vec3 s23 = sampleTexel(iBase + vec2( 1.0,  2.0));
+  vec3 s33 = sampleTexel(iBase + vec2( 2.0,  2.0));
+
+  float outerValid = min(
+    min(min(s00.y, s10.y), min(s20.y, s30.y)),
+    min(
+      min(min(s01.y, s31.y), min(s02.y, s32.y)),
+      min(min(s03.y, s13.y), min(s23.y, s33.y))
+    )
+  );
+
+  if (outerValid >= 0.5) {
+    float r0 = catmullRom(s00.x, s10.x, s20.x, s30.x, f.x);
+    float r1 = catmullRom(s01.x, c00.x, c10.x, s31.x, f.x);
+    float r2 = catmullRom(s02.x, c01.x, c11.x, s32.x, f.x);
+    float r3 = catmullRom(s03.x, s13.x, s23.x, s33.x, f.x);
+    normVal = clamp(catmullRom(r0, r1, r2, r3, f.y), 0.0, 1.0);
   } else {
     normVal = clamp(bilinearVal, 0.0, 1.0);
   }
@@ -254,8 +268,15 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
     const prevBuf = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
 
-    this.flatProgram = linkProgram(gl, VERTEX_SHADER_FLAT, FRAGMENT_SHADER);
-    this.terrainProgram = linkProgram(gl, VERTEX_SHADER_TERRAIN, FRAGMENT_SHADER);
+    try {
+      this.flatProgram = linkProgram(gl, VERTEX_SHADER_FLAT, FRAGMENT_SHADER);
+      this.terrainProgram = linkProgram(gl, VERTEX_SHADER_TERRAIN, FRAGMENT_SHADER);
+    } catch (err) {
+      console.error('[Tarsier] ScalarFieldLayer shader init failed:', err);
+      this.flatProgram = null;
+      this.terrainProgram = null;
+      return;
+    }
 
     // Build 48x48 subdivided UV grid for distortion-free flat & wide-zoom rendering
     const segs = 48;
@@ -432,79 +453,89 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     if (!this.pendingOverlay || !this.flatProgram || !this.flatVao) return;
-    this.syncTextures(gl);
+    if (gl.isContextLost()) return;
+    try {
+      this.syncTextures(gl);
 
-    const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
-    const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
-    const prevCull = gl.isEnabled(gl.CULL_FACE);
-    const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
+      const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
+      const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+      const prevCull = gl.isEnabled(gl.CULL_FACE);
+      const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
 
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.DEPTH_TEST);
 
-    gl.useProgram(this.flatProgram);
-    const rawMatrix = options.defaultProjectionData?.mainMatrix ?? options.modelViewProjectionMatrix;
-    const matrix = rawMatrix instanceof Float32Array ? rawMatrix : new Float32Array(rawMatrix);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.flatProgram, 'u_matrix'), false, matrix);
-    this.bindSharedUniforms(gl, this.flatProgram);
+      gl.useProgram(this.flatProgram);
+      const rawMatrix = options.defaultProjectionData?.mainMatrix ?? options.modelViewProjectionMatrix;
+      const matrix = rawMatrix instanceof Float32Array ? rawMatrix : new Float32Array(rawMatrix);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.flatProgram, 'u_matrix'), false, matrix);
+      this.bindSharedUniforms(gl, this.flatProgram);
 
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindVertexArray(this.flatVao);
-    gl.drawElements(gl.TRIANGLES, this.flatIndexCount, gl.UNSIGNED_SHORT, 0);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(this.flatVao);
+      gl.drawElements(gl.TRIANGLES, this.flatIndexCount, gl.UNSIGNED_SHORT, 0);
 
-    gl.bindVertexArray(prevVao);
-    gl.useProgram(prevProgram);
-    gl.activeTexture(gl.TEXTURE0);
-    if (prevCull) gl.enable(gl.CULL_FACE);
-    if (prevDepth) gl.enable(gl.DEPTH_TEST);
+      gl.bindVertexArray(prevVao);
+      gl.useProgram(prevProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      if (prevCull) gl.enable(gl.CULL_FACE);
+      if (prevDepth) gl.enable(gl.DEPTH_TEST);
+    } catch (err) {
+      console.warn('[Tarsier] ScalarFieldLayer render skipped:', err);
+    }
   }
 
   renderToTerrainTile(gl: WebGL2RenderingContext, options: CustomTerrainRenderInput): void {
     if (!this.pendingOverlay || !this.terrainProgram || !this.terrainVao) return;
-    this.syncTextures(gl);
+    if (gl.isContextLost()) return;
+    try {
+      this.syncTextures(gl);
 
-    const { x, y, z } = options.tileID.canonical;
-    const n = Math.pow(2, z);
-    const tileWest = x / n;
-    const tileEast = (x + 1) / n;
-    const tileNorth = y / n;
-    const tileSouth = (y + 1) / n;
+      const { x, y, z } = options.tileID.canonical;
+      const n = Math.pow(2, z);
+      const tileWest = x / n;
+      const tileEast = (x + 1) / n;
+      const tileNorth = y / n;
+      const tileSouth = (y + 1) / n;
 
-    // Quick AABB overlap check in Mercator space
-    const [mW, mS, mE, mN] = this.mercBounds;
-    if (tileEast < mW || tileWest > mE || tileSouth < mN || tileNorth > mS) {
-      return;
+      // Quick AABB overlap check in Mercator space
+      const [mW, mS, mE, mN] = this.mercBounds;
+      if (tileEast < mW || tileWest > mE || tileSouth < mN || tileNorth > mS) {
+        return;
+      }
+
+      const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
+      const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+      const prevCull = gl.isEnabled(gl.CULL_FACE);
+      const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
+
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.DEPTH_TEST);
+
+      gl.useProgram(this.terrainProgram);
+      gl.uniform4f(
+        gl.getUniformLocation(this.terrainProgram, 'u_tile_merc'),
+        tileWest,
+        tileSouth,
+        tileEast,
+        tileNorth
+      );
+      this.bindSharedUniforms(gl, this.terrainProgram);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(this.terrainVao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindVertexArray(prevVao);
+      gl.useProgram(prevProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      if (prevCull) gl.enable(gl.CULL_FACE);
+      if (prevDepth) gl.enable(gl.DEPTH_TEST);
+    } catch (err) {
+      console.warn('[Tarsier] ScalarFieldLayer terrain render skipped:', err);
     }
-
-    const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
-    const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
-    const prevCull = gl.isEnabled(gl.CULL_FACE);
-    const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
-
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DEPTH_TEST);
-
-    gl.useProgram(this.terrainProgram);
-    gl.uniform4f(
-      gl.getUniformLocation(this.terrainProgram, 'u_tile_merc'),
-      tileWest,
-      tileSouth,
-      tileEast,
-      tileNorth
-    );
-    this.bindSharedUniforms(gl, this.terrainProgram);
-
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindVertexArray(this.terrainVao);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-    gl.bindVertexArray(prevVao);
-    gl.useProgram(prevProgram);
-    gl.activeTexture(gl.TEXTURE0);
-    if (prevCull) gl.enable(gl.CULL_FACE);
-    if (prevDepth) gl.enable(gl.DEPTH_TEST);
   }
 
   getGLContext(): WebGL2RenderingContext | null {

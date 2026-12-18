@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tarsier-shell-v1';
+const CACHE_NAME = 'tarsier-shell-v3';
 const APP_SHELL = ['./', './index.html', './tarsier-icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -21,6 +21,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('.mjs')) return;
 
   event.respondWith(
     fetch(event.request)
@@ -31,6 +32,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(event.request).then((hit) => {
+          if (hit) return hit;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+          return Response.error();
+        })
+      )
   );
 });

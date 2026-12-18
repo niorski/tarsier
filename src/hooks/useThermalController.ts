@@ -50,9 +50,12 @@ function getContourLevelsForMetric(metricId: MetricId): number[] {
 
 export function useThermalController(
   adapterRef: React.RefObject<BasemapAdapter | null>,
-  isReady: boolean
+  isReady: boolean,
+  mountVersion = 0
 ) {
   const workerRef = useRef<Worker | null>(null);
+  const pendingWorkerReqRef = useRef<ThermalComputeRequest | null>(null);
+  const lastPointerInfoRef = useRef<{ lngLat: [number, number]; point: [number, number] } | null>(null);
   const jobCounterRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const pointAbortRef = useRef<AbortController | null>(null);
@@ -84,7 +87,75 @@ export function useThermalController(
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
-  // 1. Initialize dedicated Thermal Web Worker
+  function updateHoverFromPointer(
+    info: { lngLat: [number, number]; point: [number, number] } | null
+  ) {
+    const grid = computedGridRef.current;
+    if (!info || !grid) {
+      useMapStore.getState().setHoverReadout(null);
+      return;
+    }
+
+    const s = useMapStore.getState();
+    const h = Math.min(s.hourIndex, Math.max(0, grid.hoursCount - 1));
+    const cellCount = grid.width * grid.height;
+    const start = h * cellCount;
+    const end = start + cellCount;
+
+    const val = interpolateBilinearMercator(
+      grid.metrics[s.activeMetric].subarray(start, end),
+      grid.width,
+      grid.height,
+      grid.bounds,
+      info.lngLat[0],
+      info.lngLat[1]
+    );
+    if (val === null) {
+      useMapStore.getState().setHoverReadout(null);
+      return;
+    }
+
+    const utciVal =
+      interpolateBilinearMercator(
+        grid.metrics.utci.subarray(start, end),
+        grid.width,
+        grid.height,
+        grid.bounds,
+        info.lngLat[0],
+        info.lngLat[1]
+      ) ?? val;
+
+    const uhiVal =
+      interpolateBilinearMercator(
+        grid.metrics.uhi_delta.subarray(start, end),
+        grid.width,
+        grid.height,
+        grid.bounds,
+        info.lngLat[0],
+        info.lngLat[1]
+      ) ?? 0;
+
+    const missVal =
+      interpolateBilinearMercator(
+        grid.missProbabilityPct.subarray(start, end),
+        grid.width,
+        grid.height,
+        grid.bounds,
+        info.lngLat[0],
+        info.lngLat[1]
+      ) ?? s.viewportMeanMissPct;
+
+    useMapStore.getState().setHoverReadout({
+      lngLat: info.lngLat,
+      point: info.point,
+      value: val,
+      utciC: utciVal,
+      uhiDeltaC: uhiVal,
+      missProbabilityPct: Math.round(missVal),
+    });
+  }
+
+  // 1. Initialize dedicated Thermal Web Worker with automatic main-thread fallback
   useEffect(() => {
     try {
       const worker = new Worker(new URL('../thermal/worker.ts', import.meta.url), {
@@ -98,7 +169,19 @@ export function useThermalController(
           return;
         }
         if (msg.type === 'computed' && msg.result.jobId === jobCounterRef.current) {
+          pendingWorkerReqRef.current = null;
           applyComputedGrid(msg.result);
+        }
+      };
+      worker.onerror = () => {
+        console.warn('[Tarsier] Thermal Web Worker failed — switching to main-thread calculation');
+        worker.terminate();
+        workerRef.current = null;
+        const pending = pendingWorkerReqRef.current;
+        pendingWorkerReqRef.current = null;
+        if (pending && pending.jobId === jobCounterRef.current) {
+          const res = runThermalGridComputation(pending);
+          applyComputedGrid(res);
         }
       };
       return () => {
@@ -147,6 +230,9 @@ export function useThermalController(
     });
 
     pushFrameToAdapter(safeIdx);
+    if (lastPointerInfoRef.current) {
+      updateHoverFromPointer(lastPointerInfoRef.current);
+    }
   }
 
   function pushFrameToAdapter(frameHourIdx: number) {
@@ -234,8 +320,10 @@ export function useThermalController(
     };
 
     if (workerRef.current) {
+      pendingWorkerReqRef.current = req;
       workerRef.current.postMessage(req);
     } else {
+      pendingWorkerReqRef.current = null;
       const res = runThermalGridComputation(req);
       applyComputedGrid(res);
     }
@@ -326,10 +414,14 @@ export function useThermalController(
     }
   }
 
-  // 2. Wire BasemapAdapter events once mounted
+  // 2. Wire BasemapAdapter events once mounted (and re-wire seamlessly if runtime failover swaps adapters)
   useEffect(() => {
     const adapter = adapterRef.current;
     if (!isReady || !adapter) return;
+
+    if (computedGridRef.current) {
+      pushFrameToAdapter(useMapStore.getState().hourIndex);
+    }
 
     const initialVp = adapter.getViewportBounds();
     if (initialVp) {
@@ -351,69 +443,8 @@ export function useThermalController(
     });
 
     const unsubMove = adapter.onPointerMove((info) => {
-      const grid = computedGridRef.current;
-      if (!info || !grid) {
-        useMapStore.getState().setHoverReadout(null);
-        return;
-      }
-
-      const s = useMapStore.getState();
-      const h = Math.min(s.hourIndex, Math.max(0, grid.hoursCount - 1));
-      const cellCount = grid.width * grid.height;
-      const start = h * cellCount;
-      const end = start + cellCount;
-
-      const val = interpolateBilinearMercator(
-        grid.metrics[s.activeMetric].subarray(start, end),
-        grid.width,
-        grid.height,
-        grid.bounds,
-        info.lngLat[0],
-        info.lngLat[1]
-      );
-      if (val === null) {
-        useMapStore.getState().setHoverReadout(null);
-        return;
-      }
-
-      const utciVal =
-        interpolateBilinearMercator(
-          grid.metrics.utci.subarray(start, end),
-          grid.width,
-          grid.height,
-          grid.bounds,
-          info.lngLat[0],
-          info.lngLat[1]
-        ) ?? val;
-
-      const uhiVal =
-        interpolateBilinearMercator(
-          grid.metrics.uhi_delta.subarray(start, end),
-          grid.width,
-          grid.height,
-          grid.bounds,
-          info.lngLat[0],
-          info.lngLat[1]
-        ) ?? 0;
-
-      const missVal =
-        interpolateBilinearMercator(
-          grid.missProbabilityPct.subarray(start, end),
-          grid.width,
-          grid.height,
-          grid.bounds,
-          info.lngLat[0],
-          info.lngLat[1]
-        ) ?? s.viewportMeanMissPct;
-
-      useMapStore.getState().setHoverReadout({
-        lngLat: info.lngLat,
-        point: info.point,
-        value: val,
-        utciC: utciVal,
-        uhiDeltaC: uhiVal,
-        missProbabilityPct: Math.round(missVal),
-      });
+      lastPointerInfoRef.current = info;
+      updateHoverFromPointer(info);
     });
 
     const unsubClick = adapter.onClick((lngLat) => {
@@ -429,7 +460,7 @@ export function useThermalController(
       unsubMove();
       unsubClick();
     };
-  }, [isReady]);
+  }, [isReady, mountVersion]);
 
   // 3. Point Inspector builder (instant grid preview + single-point exact Open-Meteo refinement)
   async function inspectCoordinate(lngLat: [number, number], customName?: string) {
@@ -840,6 +871,9 @@ export function useThermalController(
       });
     }
     pushFrameToAdapter(hourIndex);
+    if (lastPointerInfoRef.current) {
+      updateHoverFromPointer(lastPointerInfoRef.current);
+    }
   }, [activeMetric, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
 
   // Re-run Web Worker locally when UHI, exposure, or climate scenario changes (no API fetch)
@@ -917,7 +951,7 @@ export function useThermalController(
       });
     }
     adapter.setPins(pins);
-  }, [inspected, compareLocations, activeMetric, hourIndex]);
+  }, [inspected, compareLocations, activeMetric, hourIndex, mountVersion]);
 
   // Keep URL hash cleanly synced
   useEffect(() => {

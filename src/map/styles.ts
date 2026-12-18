@@ -6,6 +6,8 @@ export const TERRARIUM_DEM_TILES = [
   'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
 ];
 
+export const RASTER_LABELS_LAYER_ID = 'tarsier-raster-labels';
+
 export const MAP_THEME_OPTIONS: ReadonlyArray<{
   id: MapTheme;
   label: string;
@@ -117,6 +119,9 @@ const SATELLITE_HYBRID_STYLE: StyleSpecification = {
   ],
 };
 
+/**
+ * Primary basemap style (OpenFreeMap vector + CARTO Dark + Esri Satellite Hybrid).
+ */
 export function resolveMapStyle(theme: MapTheme): string | StyleSpecification {
   switch (theme) {
     case 'light':
@@ -128,4 +133,98 @@ export function resolveMapStyle(theme: MapTheme): string | StyleSpecification {
     case 'satellite':
       return SATELLITE_HYBRID_STYLE;
   }
+}
+
+/**
+ * Tier-2 Vector Failover Style (CARTO Global Fastly CDN) if OpenFreeMap is blocked or slow.
+ */
+export function resolveFallbackVectorStyle(theme: MapTheme): string | StyleSpecification {
+  switch (theme) {
+    case 'light':
+      return 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+    case 'detailed':
+      return 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
+    case 'dark':
+      return 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+    case 'satellite':
+      return resolveInlineRasterStyle('satellite');
+  }
+}
+
+/**
+ * Tier-3 Inline Split Raster Style (Esri ArcGIS keyless base + transparent reference label overlay).
+ * Requires ZERO external style JSON fetches and ZERO API keys, while interleaving
+ * the thermal heatmap strictly below crisp city/road labels.
+ */
+export function resolveInlineRasterStyle(theme: MapTheme): StyleSpecification {
+  const dark = isDarkMapTheme(theme);
+  const baseTiles =
+    theme === 'satellite'
+      ? [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        ]
+      : theme === 'detailed'
+      ? [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        ]
+      : dark
+      ? [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        ]
+      : [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        ];
+
+  const labelTiles =
+    theme === 'satellite'
+      ? [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        ]
+      : dark
+      ? [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        ]
+      : [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        ];
+
+  const baseMaxZoom = theme === 'satellite' || theme === 'detailed' ? 18 : 16;
+
+  return {
+    version: 8,
+    name: `Tarsier Raster Fallback (${theme})`,
+    sources: {
+      'tarsier-raster-base-src': {
+        type: 'raster',
+        tiles: baseTiles,
+        tileSize: 256,
+        maxzoom: baseMaxZoom,
+      },
+      'tarsier-raster-labels-src': {
+        type: 'raster',
+        tiles: labelTiles,
+        tileSize: 256,
+        maxzoom: 16,
+      },
+    },
+    layers: [
+      {
+        id: 'tarsier-raster-bg',
+        type: 'background',
+        paint: {
+          'background-color': dark ? '#0F172A' : '#E8ECEF',
+        },
+      },
+      {
+        id: 'tarsier-raster-base',
+        type: 'raster',
+        source: 'tarsier-raster-base-src',
+      },
+      {
+        id: RASTER_LABELS_LAYER_ID,
+        type: 'raster',
+        source: 'tarsier-raster-labels-src',
+      },
+    ],
+  };
 }
