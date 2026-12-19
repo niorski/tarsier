@@ -125,7 +125,9 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private currentTheme: MapTheme = 'light';
 
   private latestOverlay: ThermalGridOverlayInput | null = null;
+  private latestGlobalOverlay: ThermalGridOverlayInput | null = null;
   private thermalCanvas: HTMLCanvasElement | null = null;
+  private globalThermalCanvas: HTMLCanvasElement | null = null;
   private latestContours: ContourCollection | null = null;
   private currentPins: MapPin[] = [];
 
@@ -224,6 +226,8 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.ctx = null;
     this.container = null;
     this.thermalCanvas = null;
+    this.globalThermalCanvas = null;
+    this.latestGlobalOverlay = null;
   }
 
   setStyle(theme: MapTheme): void {
@@ -287,10 +291,25 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     // Sun lighting applies to 3D WebGL layers
   }
 
-  setThermalOverlay(input: ThermalGridOverlayInput | null): void {
+  setThermalOverlay(
+    input: ThermalGridOverlayInput | null,
+    globalBackdrop?: ThermalGridOverlayInput | null
+  ): void {
     this.latestOverlay = input;
-    this.rebuildThermalCanvas(input);
+    this.thermalCanvas = this.buildThermalCanvas(input, this.thermalCanvas, 0.14);
+    if (globalBackdrop !== undefined) {
+      this.latestGlobalOverlay = globalBackdrop;
+      this.globalThermalCanvas = this.buildThermalCanvas(
+        globalBackdrop,
+        this.globalThermalCanvas,
+        0
+      );
+    }
     this.scheduleRender();
+  }
+
+  setNaturalFeaturesVisible(_visible: boolean): void {
+    // Keyless Esri split raster tiles bake parks & water directly into the base map
   }
 
   setContours(geojson: ContourCollection | null, theme: MapTheme): void {
@@ -353,7 +372,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     return [];
   }
 
-  captureCanvasDataUrl(): string | null {
+  async captureCanvasDataUrl(): Promise<string | null> {
     if (!this.canvas) return null;
     try {
       this.renderNow();
@@ -609,19 +628,20 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
    * canvas using Catmull-Rom bicubic interpolation + 256-entry colormap LUT +
    * diagonal uncertainty hatching (identical scientific pipeline to WebGL layer).
    */
-  private rebuildThermalCanvas(input: ThermalGridOverlayInput | null): void {
-    if (!input) {
-      this.thermalCanvas = null;
-      return;
-    }
+  private buildThermalCanvas(
+    input: ThermalGridOverlayInput | null,
+    existing: HTMLCanvasElement | null,
+    featherEdge: number
+  ): HTMLCanvasElement | null {
+    if (!input) return null;
 
-    const rw = 240;
-    const rh = 240;
-    const offscreen = this.thermalCanvas ?? document.createElement('canvas');
+    const rw = 160;
+    const rh = 160;
+    const offscreen = existing ?? document.createElement('canvas');
     offscreen.width = rw;
     offscreen.height = rh;
     const octx = offscreen.getContext('2d');
-    if (!octx) return;
+    if (!octx) return null;
 
     const { width, height, values, missProbabilityPct, metricId, colorMode, colorblindSafe, showUncertaintyHatch } =
       input;
@@ -645,12 +665,12 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     };
 
     for (let py = 0; py < rh; py++) {
-      // py = 0 is NORTH (row = height - 1), py = rh - 1 is SOUTH (row = 0)
       const v = 1 - (py + 0.5) / rh;
       const gy = v * (height - 1);
       const y0 = Math.floor(gy);
       const fy = gy - y0;
-      const edgeY = smoothstep(0, 0.025, v) * smoothstep(1, 0.975, v);
+      const edgeY =
+        featherEdge > 0 ? smoothstep(0, featherEdge, v) * smoothstep(1, 1 - featherEdge, v) : 1;
 
       for (let px = 0; px < rw; px++) {
         const u = (px + 0.5) / rw;
@@ -669,7 +689,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
           continue;
         }
 
-        // Bicubic Catmull-Rom when interior stencil is valid, bilinear fallback at borders
+        // Monotone-clamped Catmull-Rom bicubic (zero ringing overshoot)
         let val: number;
         const s00 = sampleClamped(x0 - 1, y0 - 1);
         const s10 = sampleClamped(x0, y0 - 1);
@@ -690,11 +710,13 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
           Number.isFinite(s03) &&
           Number.isFinite(s33)
         ) {
-          const r0 = sampleCatmullRom(s00, s10, s20, s30, fx);
-          const r1 = sampleCatmullRom(s01, c00, c10, s31, fx);
-          const r2 = sampleCatmullRom(s02, c01, c11, s32, fx);
-          const r3 = sampleCatmullRom(s03, s13, s23, s33, fx);
-          val = sampleCatmullRom(r0, r1, r2, r3, fy);
+          const clampPair = (a: number, b: number, vRaw: number) =>
+            Math.max(Math.min(a, b), Math.min(Math.max(a, b), vRaw));
+          const r0 = clampPair(s10, s20, sampleCatmullRom(s00, s10, s20, s30, fx));
+          const r1 = clampPair(c00, c10, sampleCatmullRom(s01, c00, c10, s31, fx));
+          const r2 = clampPair(c01, c11, sampleCatmullRom(s02, c01, c11, s32, fx));
+          const r3 = clampPair(s13, s23, sampleCatmullRom(s03, s13, s23, s33, fx));
+          val = clampPair(r1, r2, sampleCatmullRom(r0, r1, r2, r3, fy));
         } else {
           val =
             (c00 * (1 - fx) + c10 * fx) * (1 - fy) + (c01 * (1 - fx) + c11 * fx) * fy;
@@ -718,7 +740,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
             const strength = Math.min(1, (miss - 0.22) / 0.55);
             const diag = ((px + py) % 9) / 9;
             if (Math.abs(diag - 0.5) < 0.14) {
-              const blend = strength * 0.34;
+              const blend = strength * 0.3;
               r = Math.round(r * (1 - blend) + 250 * blend);
               g = Math.round(g * (1 - blend) + 252 * blend);
               b = Math.round(b * (1 - blend) + 255 * blend);
@@ -726,7 +748,10 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
           }
         }
 
-        const edgeFade = smoothstep(0, 0.025, u) * smoothstep(1, 0.975, u) * edgeY;
+        const edgeFade =
+          featherEdge > 0
+            ? smoothstep(0, featherEdge, u) * smoothstep(1, 1 - featherEdge, u) * edgeY
+            : 1;
         out[idx] = r;
         out[idx + 1] = g;
         out[idx + 2] = b;
@@ -735,7 +760,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     }
 
     octx.putImageData(imgData, 0, 0);
-    this.thermalCanvas = offscreen;
+    return offscreen;
   }
 
   private scheduleRender(): void {
@@ -909,12 +934,35 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     // 1. Base map tiles (no labels)
     this.drawTileLayer(ctx, baseTileUrl, baseLayerMaxZoom(this.currentTheme));
 
-    // 2. Interpolated thermal scalar field strictly BELOW labels
+    // 2. Seamless global thermal backdrop + feathered detail field strictly BELOW labels
+    const activeOpacity = Math.max(
+      0,
+      Math.min(1, this.latestOverlay?.opacity ?? this.latestGlobalOverlay?.opacity ?? 0.68)
+    );
+    const worldSize = this.getWorldSize();
+    const cx = lngToWorldX(this.center[0], worldSize);
+    const cy = latToWorldY(this.center[1], worldSize);
+
+    if (this.latestGlobalOverlay && this.globalThermalCanvas) {
+      const [gW, gS, gE, gN] = this.latestGlobalOverlay.bounds;
+      const gx0 = lngToWorldX(gW, worldSize) - cx + this.cssWidth / 2;
+      const gx1 = lngToWorldX(gE, worldSize) - cx + this.cssWidth / 2;
+      const gy0 = latToWorldY(gN, worldSize) - cy + this.cssHeight / 2;
+      const gy1 = latToWorldY(gS, worldSize) - cy + this.cssHeight / 2;
+      if (gx1 > gx0 && gy1 > gy0) {
+        ctx.save();
+        ctx.globalAlpha = activeOpacity;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        for (const shift of [-worldSize, 0, worldSize]) {
+          ctx.drawImage(this.globalThermalCanvas, gx0 + shift, gy0, gx1 - gx0, gy1 - gy0);
+        }
+        ctx.restore();
+      }
+    }
+
     if (this.latestOverlay && this.thermalCanvas) {
       const [west, south, east, north] = this.latestOverlay.bounds;
-      const worldSize = this.getWorldSize();
-      const cx = lngToWorldX(this.center[0], worldSize);
-      const cy = latToWorldY(this.center[1], worldSize);
       const x0 = lngToWorldX(west, worldSize) - cx + this.cssWidth / 2;
       const x1 = lngToWorldX(east, worldSize) - cx + this.cssWidth / 2;
       const y0 = latToWorldY(north, worldSize) - cy + this.cssHeight / 2;
@@ -922,7 +970,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
 
       if (x1 > x0 && y1 > y0) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, this.latestOverlay.opacity));
+        ctx.globalAlpha = activeOpacity;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(this.thermalCanvas, x0, y0, x1 - x0, y1 - y0);

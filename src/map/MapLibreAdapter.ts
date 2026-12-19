@@ -41,6 +41,20 @@ import {
 const CONTOUR_SOURCE_ID = 'tarsier-contours-src';
 const CONTOUR_LINE_LAYER_ID = 'tarsier-contours-line';
 const CONTOUR_LABEL_LAYER_ID = 'tarsier-contours-label';
+const NAT_GREENSPACE_FILL_ID = 'tarsier-nat-greenspace-fill';
+const NAT_GREENSPACE_LINE_ID = 'tarsier-nat-greenspace-outline';
+const NAT_PARK_FILL_ID = 'tarsier-nat-park-fill';
+const NAT_WATER_FILL_ID = 'tarsier-nat-water-fill';
+const NAT_WATER_LINE_ID = 'tarsier-nat-water-outline';
+const NAT_WATERWAY_LINE_ID = 'tarsier-nat-waterway';
+const NAT_LAYER_IDS = [
+  NAT_GREENSPACE_FILL_ID,
+  NAT_GREENSPACE_LINE_ID,
+  NAT_PARK_FILL_ID,
+  NAT_WATER_FILL_ID,
+  NAT_WATER_LINE_ID,
+  NAT_WATERWAY_LINE_ID,
+];
 const SHADOW_SOURCE_ID = 'tarsier-shadows-src';
 const SHADOW_LAYER_ID = 'tarsier-building-shadows';
 const BUILDING_3D_LAYER_ID = 'tarsier-3d-buildings';
@@ -66,6 +80,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   private styleLoadedForCurrentTier = false;
   private styleWatchdog: ReturnType<typeof setTimeout> | null = null;
   private contextLostTimer: ReturnType<typeof setTimeout> | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private pendingMountResolve: (() => void) | null = null;
   private pendingMountReject: ((err: Error) => void) | null = null;
   private onFatalFallbackCb: ((reason: string) => void) | null = null;
@@ -74,10 +89,12 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   private is3D = false;
   private terrainEnabled = false;
+  private naturalFeaturesVisible = true;
   private sunAzimuth = 165;
   private sunAltitude = 55;
 
   private latestOverlay: ThermalGridOverlayInput | null = null;
+  private latestGlobalOverlay: ThermalGridOverlayInput | null = null;
   private latestContours: ContourCollection | null = null;
   private latestShadows: { type: 'FeatureCollection'; features: unknown[] } | null = null;
   private markers = new Map<string, Marker>();
@@ -191,6 +208,9 @@ export class MapLibreAdapter implements BasemapAdapter {
     initialZoom: number,
     initialTheme: MapTheme
   ): MapLibreMap {
+    const cappedRatio =
+      typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
+
     const baseOptions = {
       container,
       style: this.resolveStyleForTier(initialTheme, this.styleTier),
@@ -200,6 +220,10 @@ export class MapLibreAdapter implements BasemapAdapter {
       bearing: 0,
       attributionControl: false as const,
       maxPitch: 68,
+      pixelRatio: cappedRatio,
+      maxTileCacheSize: 96,
+      refreshExpiredTiles: false,
+      fadeDuration: 120,
     };
 
     try {
@@ -207,7 +231,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         ...baseOptions,
         canvasContextAttributes: {
           antialias: true,
-          preserveDrawingBuffer: true,
+          preserveDrawingBuffer: false,
           failIfMajorPerformanceCaveat: false,
         },
       });
@@ -246,6 +270,16 @@ export class MapLibreAdapter implements BasemapAdapter {
 
     const map = this.createMapInstance(container, initialCenter, initialZoom, initialTheme);
     this.map = map;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver?.disconnect();
+      this.resizeObserver = new ResizeObserver(() => {
+        if (!this.unmounted) {
+          this.map?.resize();
+        }
+      });
+      this.resizeObserver.observe(container);
+    }
 
     const canvas = map.getCanvas();
     canvas.addEventListener('webglcontextlost', (e) => {
@@ -379,6 +413,8 @@ export class MapLibreAdapter implements BasemapAdapter {
     this.unmounted = true;
     this.clearStyleWatchdog();
     this.clearContextLostTimer();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.pendingMountResolve = null;
     this.pendingMountReject = null;
     this.markers.forEach((m) => m.remove());
@@ -444,9 +480,26 @@ export class MapLibreAdapter implements BasemapAdapter {
     this.syncLight();
   }
 
-  setThermalOverlay(input: ThermalGridOverlayInput | null): void {
+  setThermalOverlay(
+    input: ThermalGridOverlayInput | null,
+    globalBackdrop?: ThermalGridOverlayInput | null
+  ): void {
     this.latestOverlay = input;
-    this.scalarLayer.setOverlay(input);
+    if (globalBackdrop !== undefined) {
+      this.latestGlobalOverlay = globalBackdrop;
+    }
+    this.scalarLayer.setOverlay(input, globalBackdrop);
+  }
+
+  setNaturalFeaturesVisible(visible: boolean): void {
+    this.naturalFeaturesVisible = visible;
+    if (!this.map) return;
+    const vis = visible ? 'visible' : 'none';
+    for (const id of NAT_LAYER_IDS) {
+      if (this.map.getLayer(id)) {
+        this.map.setLayoutProperty(id, 'visibility', vis);
+      }
+    }
   }
 
   setContours(geojson: ContourCollection | null, theme: MapTheme): void {
@@ -570,7 +623,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         buildingDensity: 0,
         meanHeightM: 0,
         imperviousFraction: 0.05,
-        vegetationFraction: 0.5,
+        vegetationFraction: 0.45,
         waterFraction: 0,
         svf: 1,
         hasVectorDetail: false,
@@ -584,19 +637,38 @@ export class MapLibreAdapter implements BasemapAdapter {
     return extractNearbyBuildings(this.map, lngLat, radiusM);
   }
 
-  getViewportBuildings(limit = 220): BuildingFootprint[] {
+  getViewportBuildings(limit = 90): BuildingFootprint[] {
     if (!this.map) return [];
     return extractViewportBuildings(this.map, limit);
   }
 
-  captureCanvasDataUrl(): string | null {
-    if (!this.map) return null;
-    try {
-      this.map.triggerRepaint();
-      return this.map.getCanvas().toDataURL('image/png');
-    } catch {
-      return null;
-    }
+  async captureCanvasDataUrl(): Promise<string | null> {
+    const map = this.map;
+    if (!map) return null;
+    return new Promise<string | null>((resolve) => {
+      let settled = false;
+      const done = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      const timer = setTimeout(() => {
+        try {
+          done(map.getCanvas().toDataURL('image/png'));
+        } catch {
+          done(null);
+        }
+      }, 500);
+      map.once('render', () => {
+        clearTimeout(timer);
+        try {
+          done(map.getCanvas().toDataURL('image/png'));
+        } catch {
+          done(null);
+        }
+      });
+      map.triggerRepaint();
+    });
   }
 
   onViewportSettled(cb: (bounds: ViewportBounds) => void): () => void {
@@ -635,53 +707,183 @@ export class MapLibreAdapter implements BasemapAdapter {
     const dark = isDarkMapTheme(this.currentTheme);
     const style = map.getStyle();
 
-    // 1. Terrarium DEM source & subtle hillshade
-    try {
-      if (!map.getSource(TERRAIN_SOURCE_ID)) {
-        map.addSource(TERRAIN_SOURCE_ID, {
-          type: 'raster-dem',
-          tiles: TERRARIUM_DEM_TILES,
-          tileSize: 256,
-          maxzoom: 14,
-          encoding: 'terrarium',
-        });
-      }
-
-      if (!map.getLayer(HILLSHADE_LAYER_ID)) {
-        map.addLayer(
-          {
-            id: HILLSHADE_LAYER_ID,
-            type: 'hillshade',
-            source: TERRAIN_SOURCE_ID,
-            layout: {
-              visibility: this.terrainEnabled ? 'visible' : 'none',
-            },
-            paint: {
-              'hillshade-exaggeration': 0.35,
-              'hillshade-shadow-color': dark ? '#020617' : '#334155',
-              'hillshade-highlight-color': dark ? '#475569' : '#FFFFFF',
-            },
-          },
-          firstLabelLayerId
-        );
-      }
-    } catch (err) {
-      console.warn('[Tarsier] Optional DEM hillshade layer skipped:', err);
-    }
-
-    // 2. Scalar thermal field WebGL2 layer interleaved strictly BEFORE firstLabelLayerId
+    // 1. Scalar thermal field WebGL2 layer interleaved strictly BEFORE firstLabelLayerId
     try {
       if (!map.getLayer(this.scalarLayer.id)) {
         map.addLayer(this.scalarLayer, firstLabelLayerId);
       }
-      if (this.latestOverlay) {
-        this.scalarLayer.setOverlay(this.latestOverlay);
+      if (this.latestOverlay || this.latestGlobalOverlay) {
+        this.scalarLayer.setOverlay(this.latestOverlay, this.latestGlobalOverlay);
       }
     } catch (err) {
       console.warn('[Tarsier] Scalar thermal layer setup failed:', err);
     }
 
-    // 3. Isoline contour source & layers (above thermal field, below map labels)
+    // 2. Lightweight Greenspaces, Parks, Water Bodies & Rivers overlay above heatmap (zero extra HTTP calls)
+    try {
+      const natVis = this.naturalFeaturesVisible ? 'visible' : 'none';
+      const hasOpenMapTiles = Boolean(style?.sources && 'openmaptiles' in style.sources);
+      const hasProtomaps = Boolean(style?.sources && 'protomaps' in style.sources);
+      const natSourceId = hasOpenMapTiles ? 'openmaptiles' : hasProtomaps ? 'protomaps' : null;
+
+      if (natSourceId) {
+        // Greenspace & Forest canopy tint + crisp edge
+        if (hasOpenMapTiles) {
+          if (!map.getLayer(NAT_GREENSPACE_FILL_ID)) {
+            map.addLayer(
+              {
+                id: NAT_GREENSPACE_FILL_ID,
+                type: 'fill',
+                source: natSourceId,
+                'source-layer': 'landcover',
+                filter: [
+                  'in',
+                  ['get', 'class'],
+                  ['literal', ['wood', 'grass', 'wetland']],
+                ],
+                layout: { visibility: natVis },
+                paint: {
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(22, 163, 74, 0.17)',
+                },
+              },
+              firstLabelLayerId
+            );
+          }
+          if (!map.getLayer(NAT_PARK_FILL_ID)) {
+            map.addLayer(
+              {
+                id: NAT_PARK_FILL_ID,
+                type: 'fill',
+                source: natSourceId,
+                'source-layer': 'park',
+                layout: { visibility: natVis },
+                paint: {
+                  'fill-color': dark ? 'rgba(74, 222, 128, 0.18)' : 'rgba(21, 128, 61, 0.16)',
+                },
+              },
+              firstLabelLayerId
+            );
+          }
+          if (!map.getLayer(NAT_GREENSPACE_LINE_ID)) {
+            map.addLayer(
+              {
+                id: NAT_GREENSPACE_LINE_ID,
+                type: 'line',
+                source: natSourceId,
+                'source-layer': 'park',
+                minzoom: 9,
+                layout: { visibility: natVis },
+                paint: {
+                  'line-color': dark ? 'rgba(74, 222, 128, 0.55)' : 'rgba(21, 128, 61, 0.52)',
+                  'line-width': 1.0,
+                },
+              },
+              firstLabelLayerId
+            );
+          }
+        } else if (hasProtomaps) {
+          const greenKinds = [
+            'wood',
+            'forest',
+            'grass',
+            'park',
+            'meadow',
+            'garden',
+            'nature_reserve',
+            'national_park',
+            'wetland',
+          ];
+          if (!map.getLayer(NAT_GREENSPACE_FILL_ID)) {
+            map.addLayer(
+              {
+                id: NAT_GREENSPACE_FILL_ID,
+                type: 'fill',
+                source: natSourceId,
+                'source-layer': 'landuse',
+                filter: ['in', ['get', 'kind'], ['literal', greenKinds]],
+                layout: { visibility: natVis },
+                paint: {
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.17)' : 'rgba(22, 163, 74, 0.17)',
+                },
+              },
+              firstLabelLayerId
+            );
+          }
+          if (!map.getLayer(NAT_GREENSPACE_LINE_ID)) {
+            map.addLayer(
+              {
+                id: NAT_GREENSPACE_LINE_ID,
+                type: 'line',
+                source: natSourceId,
+                'source-layer': 'landuse',
+                minzoom: 9,
+                filter: ['in', ['get', 'kind'], ['literal', ['park', 'nature_reserve', 'national_park', 'forest']]],
+                layout: { visibility: natVis },
+                paint: {
+                  'line-color': dark ? 'rgba(74, 222, 128, 0.52)' : 'rgba(21, 128, 61, 0.48)',
+                  'line-width': 1.0,
+                },
+              },
+              firstLabelLayerId
+            );
+          }
+        }
+
+        // Water bodies glaze + crisp shoreline outline
+        if (!map.getLayer(NAT_WATER_FILL_ID)) {
+          map.addLayer(
+            {
+              id: NAT_WATER_FILL_ID,
+              type: 'fill',
+              source: natSourceId,
+              'source-layer': 'water',
+              layout: { visibility: natVis },
+              paint: {
+                'fill-color': dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(14, 165, 233, 0.18)',
+              },
+            },
+            firstLabelLayerId
+          );
+        }
+        if (!map.getLayer(NAT_WATER_LINE_ID)) {
+          map.addLayer(
+            {
+              id: NAT_WATER_LINE_ID,
+              type: 'line',
+              source: natSourceId,
+              'source-layer': 'water',
+              layout: { visibility: natVis },
+              paint: {
+                'line-color': dark ? 'rgba(125, 211, 252, 0.52)' : 'rgba(2, 132, 199, 0.55)',
+                'line-width': 1.05,
+              },
+            },
+            firstLabelLayerId
+          );
+        }
+        if (hasOpenMapTiles && !map.getLayer(NAT_WATERWAY_LINE_ID)) {
+          map.addLayer(
+            {
+              id: NAT_WATERWAY_LINE_ID,
+              type: 'line',
+              source: natSourceId,
+              'source-layer': 'waterway',
+              minzoom: 8,
+              layout: { visibility: natVis },
+              paint: {
+                'line-color': dark ? 'rgba(56, 189, 248, 0.52)' : 'rgba(2, 132, 199, 0.52)',
+                'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 14, 2.0],
+              },
+            },
+            firstLabelLayerId
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('[Tarsier] Optional natural feature overlay skipped:', err);
+    }
+
+    // 3. Isoline contour source & layers (above thermal field & water tint, below map labels)
     try {
       if (!map.getSource(CONTOUR_SOURCE_ID)) {
         map.addSource(CONTOUR_SOURCE_ID, {
@@ -732,7 +934,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional contour layer skipped:', err);
     }
 
-    // 4. Projected 3D Building Solar Shadows (high zoom)
+    // 4. Projected 3D Building Solar Shadows (high zoom, lightweight shifted polygons)
     try {
       if (!map.getSource(SHADOW_SOURCE_ID)) {
         map.addSource(SHADOW_SOURCE_ID, {
@@ -754,8 +956,8 @@ export class MapLibreAdapter implements BasemapAdapter {
               visibility: this.is3D ? 'visible' : 'none',
             },
             paint: {
-              'fill-color': dark ? 'rgba(2, 6, 23, 0.55)' : 'rgba(15, 23, 42, 0.28)',
-              'fill-antialias': true,
+              'fill-color': dark ? 'rgba(2, 6, 23, 0.5)' : 'rgba(15, 23, 42, 0.24)',
+              'fill-antialias': false,
             },
           },
           firstLabelLayerId
@@ -765,7 +967,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional shadow layer skipped:', err);
     }
 
-    // 5. 3D Extruded Buildings (OpenMapTiles, CARTO Protomaps, or OpenFreeMap primary extra source)
+    // 5. Opaque 3D Extruded Buildings (fill-extrusion-opacity=1 skips offscreen FBO pass!)
     try {
       let buildingSourceId: string | null = null;
       let buildingSourceLayer = 'building';
@@ -787,7 +989,6 @@ export class MapLibreAdapter implements BasemapAdapter {
         buildingSourceLayer = 'building';
       }
 
-      // Hide OpenFreeMap liberty's default building-3d if present so our unified solar-lit layer wins cleanly
       if (map.getLayer('building-3d')) {
         map.setLayoutProperty('building-3d', 'visibility', 'none');
       }
@@ -801,7 +1002,8 @@ export class MapLibreAdapter implements BasemapAdapter {
             type: 'fill-extrusion',
             source: buildingSourceId,
             'source-layer': buildingSourceLayer,
-            minzoom: 13,
+            minzoom: 14,
+            filter: ['>=', heightExpr as unknown as number, 6],
             layout: {
               visibility: this.is3D ? 'visible' : 'none',
             },
@@ -811,7 +1013,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                     'interpolate',
                     ['linear'],
                     heightExpr as unknown as number,
-                    0,
+                    6,
                     '#1E293B',
                     60,
                     '#334155',
@@ -822,7 +1024,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                     'interpolate',
                     ['linear'],
                     heightExpr as unknown as number,
-                    0,
+                    6,
                     '#E2E8F0',
                     60,
                     '#CBD5E1',
@@ -831,7 +1033,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                   ],
               'fill-extrusion-height': heightExpr as unknown as number,
               'fill-extrusion-base': baseExpr as unknown as number,
-              'fill-extrusion-opacity': 0.86,
+              'fill-extrusion-opacity': 1,
             },
           },
           firstLabelLayerId
@@ -851,17 +1053,43 @@ export class MapLibreAdapter implements BasemapAdapter {
     const map = this.map;
     if (!map || !map.isStyleLoaded()) return;
     try {
-      if (this.terrainEnabled && map.getSource(TERRAIN_SOURCE_ID)) {
+      if (this.terrainEnabled) {
+        // Lazy-load AWS Terrarium DEM tiles ONLY when the user turns on 3D Terrain
+        if (!map.getSource(TERRAIN_SOURCE_ID)) {
+          map.addSource(TERRAIN_SOURCE_ID, {
+            type: 'raster-dem',
+            tiles: TERRARIUM_DEM_TILES,
+            tileSize: 256,
+            maxzoom: 14,
+            encoding: 'terrarium',
+          });
+        }
+        if (!map.getLayer(HILLSHADE_LAYER_ID)) {
+          const dark = isDarkMapTheme(this.currentTheme);
+          map.addLayer(
+            {
+              id: HILLSHADE_LAYER_ID,
+              type: 'hillshade',
+              source: TERRAIN_SOURCE_ID,
+              layout: { visibility: 'visible' },
+              paint: {
+                'hillshade-exaggeration': 0.35,
+                'hillshade-shadow-color': dark ? '#020617' : '#334155',
+                'hillshade-highlight-color': dark ? '#475569' : '#FFFFFF',
+              },
+            },
+            this.scalarLayer.id
+          );
+        }
         map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: 1.45 });
+        if (map.getLayer(HILLSHADE_LAYER_ID)) {
+          map.setLayoutProperty(HILLSHADE_LAYER_ID, 'visibility', 'visible');
+        }
       } else {
         map.setTerrain(null);
-      }
-      if (map.getLayer(HILLSHADE_LAYER_ID)) {
-        map.setLayoutProperty(
-          HILLSHADE_LAYER_ID,
-          'visibility',
-          this.terrainEnabled ? 'visible' : 'none'
-        );
+        if (map.getLayer(HILLSHADE_LAYER_ID)) {
+          map.setLayoutProperty(HILLSHADE_LAYER_ID, 'visibility', 'none');
+        }
       }
     } catch (err) {
       console.warn('[Tarsier] Terrain sync skipped:', err);

@@ -14,13 +14,28 @@ export const RURAL_OPEN_MORPHOLOGY: UrbanMorphologyCell = {
   buildingDensity: 0,
   meanHeightM: 0,
   imperviousFraction: 0.05,
-  vegetationFraction: 0.55,
+  vegetationFraction: 0.45,
   waterFraction: 0,
   svf: 1.0,
   hasVectorDetail: false,
 };
 
+/**
+ * Representative LCZ 2–3 urban fabric used ONLY on the UHI (ΔT) map layer at regional
+ * zooms (< 11.5) to display honest Oke meteorological Urban Heat Trap Potential.
+ */
+export const STANDARD_URBAN_CORE_MORPHOLOGY: UrbanMorphologyCell = {
+  buildingDensity: 0.36,
+  meanHeightM: 18,
+  imperviousFraction: 0.68,
+  vegetationFraction: 0.08,
+  waterFraction: 0,
+  svf: 0.62,
+  hasVectorDetail: true,
+};
+
 function classifyLCZ(m: UrbanMorphologyCell): string {
+  if (!m.hasVectorDetail) return 'Regional Background (NWP)';
   if (m.waterFraction >= 0.45) return 'Water / Coastal Corridor';
   if (m.vegetationFraction >= 0.45 && m.buildingDensity < 0.12) return 'Urban Park / Vegetated';
   if (m.buildingDensity >= 0.42 && m.meanHeightM >= 22) return 'LCZ 1–2: Compact High/Mid-Rise';
@@ -34,6 +49,8 @@ function classifyLCZ(m: UrbanMorphologyCell): string {
 /**
  * Computes physically grounded Urban Heat Island (UHI) air temperature delta &
  * surface/radiant modifiers following Oke (1973, 1982) & Stewart-Oke LCZ dynamics.
+ * Neutral NWP background cells (!hasVectorDetail) return exact 0.0 °C anomaly so
+ * regional weather values are never systematically biased cold or warm.
  */
 export function computeUrbanHeatIsland(inputs: UHIInputs): UHIDecomposition {
   const { morphology, v10Ms, cloudCoverPct, ghiWm2, solarAltitudeDeg, localSolarHour } = inputs;
@@ -45,6 +62,23 @@ export function computeUrbanHeatIsland(inputs: UHIInputs): UHIDecomposition {
   // Oke cloud-cover suppression: overcast skies trap rural longwave cooling, shrinking UHI delta
   const c = Math.max(0, Math.min(1, cloudCoverPct / 100));
   const cloudDampingFactor = Math.max(0.28, 1 - 0.68 * c * c);
+
+  // When no local vector urban morphology exists, preserve NWP baseline identically (0.0 °C bias)
+  if (!morphology.hasVectorDetail) {
+    return {
+      canopyDeltaC: 0,
+      radiantSurfaceGain: 0,
+      groundAlbedo: 0.2,
+      groundHeatingCoeff: 0.015,
+      parkCoolingC: 0,
+      waterCoolingC: 0,
+      windDampingFactor,
+      cloudDampingFactor,
+      svfEffective: 1.0,
+      lczLabel: 'Regional Background (NWP)',
+      totalAirDeltaC: 0,
+    };
+  }
 
   // Diurnal canopy thermal inertia curve:
   // Canopy UHI peaks 2-5 hours after sunset (20:00-02:00 local) and minimizes mid-morning (09:00-12:00).
@@ -69,16 +103,19 @@ export function computeUrbanHeatIsland(inputs: UHIInputs): UHIDecomposition {
     0.27 * Math.min(1, morphology.imperviousFraction / 0.7) +
     0.15 * heightNorm;
 
-  const potentialMaxUhiC = (3.4 * urbanMass + 1.8 * canyonFactor) * (1 - 0.25 * morphology.vegetationFraction);
+  const potentialMaxUhiC =
+    (3.4 * urbanMass + 1.8 * canyonFactor) * (1 - 0.25 * morphology.vegetationFraction);
   const canopyDeltaC = Math.max(
     0,
     potentialMaxUhiC * windDampingFactor * cloudDampingFactor * diurnalCanopyFactor
   );
 
-  // Evapotranspiration cooling from urban parks, trees, and water corridors
+  // Evapotranspiration cooling relative to neutral rural background (vegFraction ~0.45):
+  // Urban parks/forests above 0.45 produce genuine Park Cool Island negative anomalies.
+  const excessVeg = Math.max(0, morphology.vegetationFraction - 0.45) / 0.55;
   const vegPeakFactor = ghiWm2 > 120 ? 1.15 : 0.75;
   const parkCoolingC =
-    Math.min(1.6, 1.35 * Math.pow(Math.max(0, morphology.vegetationFraction), 0.85) * vegPeakFactor) *
+    Math.min(1.6, 1.45 * Math.pow(excessVeg, 0.85) * vegPeakFactor) *
     (0.55 + 0.45 * windDampingFactor);
 
   // Water body daytime cooling & slight nighttime buffering
@@ -94,7 +131,10 @@ export function computeUrbanHeatIsland(inputs: UHIInputs): UHIDecomposition {
     0.11,
     Math.min(
       0.28,
-      0.20 - 0.08 * morphology.imperviousFraction + 0.05 * morphology.vegetationFraction - 0.05 * morphology.waterFraction
+      0.20 -
+        0.08 * morphology.imperviousFraction +
+        0.05 * morphology.vegetationFraction -
+        0.05 * morphology.waterFraction
     )
   );
   const groundHeatingCoeff = Math.max(
@@ -106,7 +146,9 @@ export function computeUrbanHeatIsland(inputs: UHIInputs): UHIDecomposition {
   );
 
   const radiantSurfaceGain =
-    ghiWm2 > 0 ? Math.max(0, (groundHeatingCoeff - 0.015) * ghiWm2) : Math.max(0, canopyDeltaC * 0.45);
+    ghiWm2 > 0
+      ? Math.max(0, (groundHeatingCoeff - 0.015) * ghiWm2)
+      : Math.max(0, canopyDeltaC * 0.45);
 
   return {
     canopyDeltaC,

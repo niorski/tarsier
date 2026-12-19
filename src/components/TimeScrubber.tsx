@@ -42,7 +42,9 @@ export const TimeScrubber: React.FC = () => {
   const viewportMeanMissPct = useMapStore((s) => s.viewportMeanMissPct);
   const viewportMeanSigmaC = useMapStore((s) => s.viewportMeanSigmaC);
   const usedEnsemble = useMapStore((s) => s.usedEnsemble);
+  const usedCmip6 = useMapStore((s) => s.usedCmip6);
   const isFetchingWeather = useMapStore((s) => s.isFetchingWeather);
+  const isComputingWorker = useMapStore((s) => s.isComputingWorker);
 
   const [showUncPopover, setShowUncPopover] = useState(false);
 
@@ -137,7 +139,9 @@ export const TimeScrubber: React.FC = () => {
                 <span className="opacity-70">Horizon Source:</span>
                 <span className="font-semibold">
                   {isClimate
-                    ? `IPCC AR6 ${horizon} (${climateScenario.toUpperCase()})`
+                    ? usedCmip6
+                      ? `CMIP6 HighResMIP ${horizon} (${climateScenario.toUpperCase()})`
+                      : `IPCC AR6 ${horizon} (${climateScenario.toUpperCase()})`
                     : usedEnsemble
                     ? '31-Member GFS Ensemble'
                     : 'Skill-Decay + Cloud Model'}
@@ -202,7 +206,7 @@ export const TimeScrubber: React.FC = () => {
                 </span>
               </div>
               <div className="font-mono-num shrink-0 text-[10px] opacity-65">
-                {isFetchingWeather ? 'Syncing…' : isClimate ? climateScenario.toUpperCase() : formatLeadOffset(leadHours)}
+                {isFetchingWeather || isComputingWorker ? 'Syncing…' : isClimate ? climateScenario.toUpperCase() : formatLeadOffset(leadHours)}
               </div>
             </div>
           </div>

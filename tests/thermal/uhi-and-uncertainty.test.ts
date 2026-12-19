@@ -83,7 +83,7 @@ describe('Urban Heat Island, 3D Microclimate & Projection Uncertainty', () => {
     expect(calmClearNight.totalAirDeltaC).toBeGreaterThan(windyNight.totalAirDeltaC);
     expect(calmClearNight.totalAirDeltaC).toBeGreaterThan(cloudyNight.totalAirDeltaC);
     expect(parkCool.totalAirDeltaC).toBeLessThan(0);
-    expect(Math.abs(rural.totalAirDeltaC)).toBeLessThan(0.8);
+    expect(rural.totalAirDeltaC).toBe(0);
   });
 
   it('grows projection miss probability monotonically with forecast lead time and scenario horizon', () => {
@@ -165,6 +165,52 @@ describe('Urban Heat Island, 3D Microclimate & Projection Uncertainty', () => {
 
     expect(p2050Ssp5.taProjectedC).toBeGreaterThan(p2050Ssp2.taProjectedC);
     expect(p2050Ssp5.uncertainty.missProbabilityPct).toBeGreaterThanOrEqual(50);
+
+    // CMIP6 HighResMIP delta scaling propagates model warming & inter-model spread
+    const cmipLow = projectClimateHorizon({
+      taC: 31,
+      rhPct: 70,
+      v10Ms: 2,
+      ghiWm2: 700,
+      dniWm2: 600,
+      dhiWm2: 140,
+      cloudCoverPct: 20,
+      lat: 14.6,
+      lng: 121.0,
+      utcMs: Date.UTC(2026, 4, 15, 4, 0),
+      uhiAirDeltaC: 0,
+      groundAlbedo: 0.18,
+      groundHeatingCoeff: 0.015,
+      fSun: 1,
+      svf: 1,
+      year: 2050,
+      scenario: 'ssp245',
+      cmip6DeltaSsp585C: 1.5,
+      cmip6SpreadC: 0.6,
+    });
+    const cmipHigh = projectClimateHorizon({
+      taC: 31,
+      rhPct: 70,
+      v10Ms: 2,
+      ghiWm2: 700,
+      dniWm2: 600,
+      dhiWm2: 140,
+      cloudCoverPct: 20,
+      lat: 14.6,
+      lng: 121.0,
+      utcMs: Date.UTC(2026, 4, 15, 4, 0),
+      uhiAirDeltaC: 0,
+      groundAlbedo: 0.18,
+      groundHeatingCoeff: 0.015,
+      fSun: 1,
+      svf: 1,
+      year: 2050,
+      scenario: 'ssp585',
+      cmip6DeltaSsp585C: 1.5,
+      cmip6SpreadC: 0.6,
+    });
+    expect(cmipHigh.taProjectedC).toBeGreaterThan(cmipLow.taProjectedC);
+    expect(cmipHigh.taProjectedC).toBeCloseTo(32.5, 1);
   });
 
   it('raycasts 3D building shadows and Sky View Factor accurately', () => {

@@ -6,6 +6,12 @@ import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 
 const DEG_TO_RAD = Math.PI / 180;
 const METERS_PER_DEG_LAT = 111_320;
+const SAMPLE_RADIUS_M = 650;
+const INSPECT_RADIUS_M = 260;
+
+// Persistent coordinate-keyed cache so panning/resizing never flips or loses sampled city morphology
+const morphologyCoordCache = new Map<string, UrbanMorphologyCell>();
+const MAX_MORPH_CACHE = 2000;
 
 function extractPolygonRing(feature: GeoJSONFeature): Array<[number, number]> | null {
   const geom = feature.geometry;
@@ -62,13 +68,21 @@ function approxRingAreaM2(ring: Array<[number, number]>): number {
   return Math.abs(area) * 0.5;
 }
 
-function findVectorSource(map: MapLibreMap): { sourceId: string; buildingLayer: string } | null {
+function findVectorSource(map: MapLibreMap): { sourceId: string; buildingLayer: string; isProtomaps: boolean } | null {
   const style = map.getStyle();
   if (!style?.sources) return null;
-  if ('openmaptiles' in style.sources) return { sourceId: 'openmaptiles', buildingLayer: 'building' };
-  if ('hc-openfreemap' in style.sources) return { sourceId: 'hc-openfreemap', buildingLayer: 'building' };
-  if ('protomaps' in style.sources) return { sourceId: 'protomaps', buildingLayer: 'buildings' };
-  if ('carto' in style.sources) return { sourceId: 'carto', buildingLayer: 'building' };
+  if ('openmaptiles' in style.sources) {
+    return { sourceId: 'openmaptiles', buildingLayer: 'building', isProtomaps: false };
+  }
+  if ('hc-openfreemap' in style.sources) {
+    return { sourceId: 'hc-openfreemap', buildingLayer: 'building', isProtomaps: false };
+  }
+  if ('protomaps' in style.sources) {
+    return { sourceId: 'protomaps', buildingLayer: 'buildings', isProtomaps: true };
+  }
+  if ('carto' in style.sources) {
+    return { sourceId: 'carto', buildingLayer: 'building', isProtomaps: false };
+  }
   return null;
 }
 
@@ -83,7 +97,10 @@ function isParkOrGreenClass(cls: string): boolean {
     cls.includes('farmland') ||
     cls.includes('cemetery') ||
     cls.includes('pitch') ||
-    cls.includes('golf')
+    cls.includes('golf') ||
+    cls.includes('wetland') ||
+    cls.includes('nature_reserve') ||
+    cls.includes('recreation_ground')
   );
 }
 
@@ -101,27 +118,86 @@ function isImperviousClass(cls: string): boolean {
   );
 }
 
+function computeMorphologyFromCounts(
+  buildingCount: number,
+  buildingAreaSum: number,
+  heightSum: number,
+  hasPark: boolean,
+  hasWater: boolean,
+  hasUrbanLanduse: boolean,
+  hasVectorDetail: boolean,
+  sampleAreaM2: number
+): UrbanMorphologyCell {
+  if (!hasVectorDetail) {
+    return { ...RURAL_OPEN_MORPHOLOGY, hasVectorDetail: false };
+  }
+
+  let buildingDensity = 0;
+  if (buildingAreaSum > 0) {
+    buildingDensity = Math.max(0, Math.min(0.68, buildingAreaSum / sampleAreaM2));
+  } else if (buildingCount > 0) {
+    buildingDensity = Math.min(0.55, (buildingCount * 380) / sampleAreaM2);
+  } else if (hasUrbanLanduse) {
+    buildingDensity = 0.16;
+  }
+
+  const meanHeightM = buildingCount > 0 ? heightSum / buildingCount : hasUrbanLanduse ? 8.5 : 0;
+  const vegetationFraction = hasPark
+    ? 0.72
+    : buildingDensity < 0.08 && !hasUrbanLanduse && !hasWater
+    ? 0.45
+    : 0.1;
+  const waterFraction = hasWater ? 0.48 : 0;
+  const imperviousFraction = Math.max(
+    0.05,
+    Math.min(
+      0.88,
+      buildingDensity * 1.15 +
+        (hasUrbanLanduse ? 0.38 : 0.06) -
+        vegetationFraction * 0.38 -
+        waterFraction * 0.5
+    )
+  );
+  const svf = Math.max(
+    0.25,
+    Math.min(1.0, 1.0 - buildingDensity * 0.72 - Math.min(0.28, (meanHeightM / 60) * buildingDensity))
+  );
+
+  return {
+    buildingDensity,
+    meanHeightM,
+    imperviousFraction,
+    vegetationFraction,
+    waterFraction,
+    svf,
+    hasVectorDetail: true,
+  };
+}
+
 /**
- * Queries real loaded vector tile features (buildings, landuse, landcover, park, water)
- * to populate UrbanMorphologyCell descriptors for UHI & SVF physics without extra HTTP calls.
+ * Samples vector tile features at a fixed physical radius (260 m) around targetLngLat
+ * for point inspection so clicking the same block at zoom 12 vs 16 measures the same area.
  */
 export function sampleMorphologyAtLngLat(
   map: MapLibreMap,
   lngLat: [number, number]
 ): UrbanMorphologyCell {
   const zoom = map.getZoom();
-  if (zoom < 8) {
+  if (zoom < 10) {
     return { ...RURAL_OPEN_MORPHOLOGY, hasVectorDetail: false };
   }
 
+  const metersPerPx =
+    (156543.03392 * Math.cos(lngLat[1] * DEG_TO_RAD)) / Math.pow(2, zoom);
+  // Fixed physical radius (260 m) clamped to [14, 56] px for viewport-zoom consistency
+  const boxPx = Math.max(14, Math.min(56, Math.round(INSPECT_RADIUS_M / Math.max(0.2, metersPerPx))));
+
   const pt = map.project(lngLat);
-  const boxPx = zoom >= 13 ? 42 : zoom >= 11 ? 32 : 24;
   const bbox: [[number, number], [number, number]] = [
     [pt.x - boxPx, pt.y - boxPx],
     [pt.x + boxPx, pt.y + boxPx],
   ];
 
-  // Query rendered features across style layers when visible, plus source features
   const vecSource = findVectorSource(map);
   let buildingCount = 0;
   let heightSum = 0;
@@ -135,14 +211,12 @@ export function sampleMorphologyAtLngLat(
     const rendered = map.queryRenderedFeatures(bbox);
     for (const f of rendered) {
       const sl = (f as unknown as { sourceLayer?: string }).sourceLayer ?? '';
-      const cls = String((f.properties as Record<string, unknown> | undefined)?.class ?? '');
-      const kind = String((f.properties as Record<string, unknown> | undefined)?.kind ?? '');
-      const landCls = cls || kind;
+      const props = f.properties as Record<string, unknown> | undefined;
+      const landCls = String(props?.class ?? props?.kind ?? '');
       if (sl === 'building' || sl === 'buildings' || f.layer?.id.includes('building')) {
         hasVectorDetail = true;
         buildingCount++;
-        const { heightM } = extractBuildingHeightM(f);
-        heightSum += heightM;
+        heightSum += extractBuildingHeightM(f).heightM;
         const ring = extractPolygonRing(f);
         if (ring) buildingAreaSum += Math.min(8000, approxRingAreaM2(ring));
       } else if (sl === 'water' || sl === 'waterway' || f.layer?.id.includes('water')) {
@@ -161,13 +235,12 @@ export function sampleMorphologyAtLngLat(
     // Fallback below if style is still loading
   }
 
-  // Also query vector source directly when zoom >= 12 in case building layer is subtle
   if (vecSource && zoom >= 12 && buildingCount === 0) {
     try {
       const bFeatures = map.querySourceFeatures(vecSource.sourceId, {
         sourceLayer: vecSource.buildingLayer,
       });
-      const radiusDeg = 0.0028;
+      const radiusDeg = INSPECT_RADIUS_M / METERS_PER_DEG_LAT;
       for (const f of bFeatures) {
         const ring = extractPolygonRing(f);
         if (!ring) continue;
@@ -185,67 +258,179 @@ export function sampleMorphologyAtLngLat(
     }
   }
 
-  // Convert pixel box to physical ground area for density estimation
-  const metersPerPx =
-    (156543.03392 * Math.cos(lngLat[1] * DEG_TO_RAD)) / Math.pow(2, zoom);
   const sampleAreaM2 = Math.max(4000, Math.pow(boxPx * 2 * metersPerPx, 2));
-
-  let buildingDensity = 0;
-  if (buildingAreaSum > 0) {
-    buildingDensity = Math.max(0, Math.min(0.68, buildingAreaSum / sampleAreaM2));
-  } else if (buildingCount > 0) {
-    buildingDensity = Math.min(0.55, (buildingCount * 380) / sampleAreaM2);
-  } else if (hasUrbanLanduse) {
-    buildingDensity = 0.16;
-  }
-
-  const meanHeightM = buildingCount > 0 ? heightSum / buildingCount : hasUrbanLanduse ? 8.5 : 0;
-  const vegetationFraction = hasPark ? 0.65 : buildingDensity < 0.08 && !hasUrbanLanduse ? 0.48 : 0.12;
-  const waterFraction = hasWater ? 0.45 : 0;
-  const imperviousFraction = Math.max(
-    0.05,
-    Math.min(
-      0.88,
-      buildingDensity * 1.15 + (hasUrbanLanduse ? 0.38 : 0.08) - vegetationFraction * 0.4 - waterFraction * 0.5
-    )
-  );
-  const svf = Math.max(
-    0.25,
-    Math.min(1.0, 1.0 - buildingDensity * 0.72 - Math.min(0.28, (meanHeightM / 60) * buildingDensity))
-  );
-
-  return {
-    buildingDensity,
-    meanHeightM,
-    imperviousFraction,
-    vegetationFraction,
-    waterFraction,
-    svf,
+  return computeMorphologyFromCounts(
+    buildingCount,
+    buildingAreaSum,
+    heightSum,
+    hasPark,
+    hasWater,
+    hasUrbanLanduse,
     hasVectorDetail,
-  };
+    sampleAreaM2
+  );
+}
+
+interface IndexedFeaturePoint {
+  lng: number;
+  lat: number;
+  kind: 'building' | 'park' | 'water' | 'urban';
+  heightM: number;
+  areaM2: number;
 }
 
 /**
- * Samples a WxH grid of UrbanMorphologyCells aligned to the uniform Mercator Y weather grid.
+ * Geographic-only, viewport-invariant UrbanMorphologyGrid sampler:
+ * - Returns null below zoom 11.5 so regional/global thermal fields stay pure NWP physics.
+ * - Queries each loaded vector source layer ONCE (zero 64× queryRenderedFeatures jank!).
+ * - Aggregates inside a fixed 650 m physical radius around each World-Locked lattice node.
+ * - Caches detailed nodes by geographic lat/lng so panning never wipes or shifts them.
  */
 export function sampleMorphologyGrid(
   map: MapLibreMap,
   bounds: [number, number, number, number],
   width: number,
   height: number
-): UrbanMorphologyGridPayload {
+): UrbanMorphologyGridPayload | null {
+  if (map.getZoom() < 11.5) return null;
+
+  const vecSource = findVectorSource(map);
+  if (!vecSource) return null;
+
   const [west, south, east, north] = bounds;
   const mySouth = latToMercatorY(south);
   const myNorth = latToMercatorY(north);
 
+  // Build spatial bucket index (0.01° ~ 1.1 km) from loaded source features once
+  const BUCKET_DEG = 0.01;
+  const buckets = new Map<string, IndexedFeaturePoint[]>();
+  const pushBucket = (item: IndexedFeaturePoint) => {
+    const bx = Math.floor(item.lng / BUCKET_DEG);
+    const by = Math.floor(item.lat / BUCKET_DEG);
+    const key = `${bx},${by}`;
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(item);
+  };
+
+  const ingestLayer = (sourceLayer: string, defaultKind?: 'building' | 'park' | 'water') => {
+    try {
+      const features = map.querySourceFeatures(vecSource.sourceId, { sourceLayer });
+      const limit = Math.min(features.length, 3200);
+      for (let i = 0; i < limit; i++) {
+        const f = features[i]!;
+        const ring = extractPolygonRing(f);
+        if (!ring) continue;
+        const [cx, cy] = ringCentroid(ring);
+        if (cx < west - 0.02 || cx > east + 0.02 || cy < south - 0.02 || cy > north + 0.02) {
+          continue;
+        }
+        if (defaultKind === 'building') {
+          pushBucket({
+            lng: cx,
+            lat: cy,
+            kind: 'building',
+            heightM: extractBuildingHeightM(f).heightM,
+            areaM2: Math.min(8000, approxRingAreaM2(ring)),
+          });
+        } else if (defaultKind === 'park' || defaultKind === 'water') {
+          pushBucket({ lng: cx, lat: cy, kind: defaultKind, heightM: 0, areaM2: 0 });
+        } else {
+          const props = f.properties as Record<string, unknown> | undefined;
+          const cls = String(props?.class ?? props?.kind ?? '');
+          if (isParkOrGreenClass(cls)) {
+            pushBucket({ lng: cx, lat: cy, kind: 'park', heightM: 0, areaM2: 0 });
+          } else if (isImperviousClass(cls)) {
+            pushBucket({ lng: cx, lat: cy, kind: 'urban', heightM: 0, areaM2: 0 });
+          }
+        }
+      }
+    } catch {
+      // Ignore optional missing layers during style transitions
+    }
+  };
+
+  ingestLayer(vecSource.buildingLayer, 'building');
+  ingestLayer('water', 'water');
+  ingestLayer('landuse');
+  if (!vecSource.isProtomaps) {
+    ingestLayer('park', 'park');
+    ingestLayer('landcover');
+  }
+
   const cells: UrbanMorphologyCell[] = new Array(width * height);
+  const sampleAreaM2 = Math.PI * SAMPLE_RADIUS_M * SAMPLE_RADIUS_M;
+  const dLat = SAMPLE_RADIUS_M / METERS_PER_DEG_LAT;
+
   for (let y = 0; y < height; y++) {
     const ty = height > 1 ? y / (height - 1) : 0.5;
     const lat = mercatorYToLat(mySouth + ty * (myNorth - mySouth));
+    const dLng = SAMPLE_RADIUS_M / Math.max(10, METERS_PER_DEG_LAT * Math.cos(lat * DEG_TO_RAD));
+
     for (let x = 0; x < width; x++) {
       const tx = width > 1 ? x / (width - 1) : 0.5;
       const lng = west + tx * (east - west);
-      cells[y * width + x] = sampleMorphologyAtLngLat(map, [lng, lat]);
+      const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+
+      const bx0 = Math.floor((lng - dLng) / BUCKET_DEG);
+      const bx1 = Math.floor((lng + dLng) / BUCKET_DEG);
+      const by0 = Math.floor((lat - dLat) / BUCKET_DEG);
+      const by1 = Math.floor((lat + dLat) / BUCKET_DEG);
+
+      let buildingCount = 0;
+      let heightSum = 0;
+      let buildingAreaSum = 0;
+      let hasPark = false;
+      let hasWater = false;
+      let hasUrbanLanduse = false;
+      let hasVectorDetail = false;
+
+      for (let by = by0; by <= by1; by++) {
+        for (let bx = bx0; bx <= bx1; bx++) {
+          const items = buckets.get(`${bx},${by}`);
+          if (!items) continue;
+          for (const it of items) {
+            if (Math.abs(it.lng - lng) > dLng || Math.abs(it.lat - lat) > dLat) continue;
+            hasVectorDetail = true;
+            if (it.kind === 'building') {
+              buildingCount++;
+              heightSum += it.heightM;
+              buildingAreaSum += it.areaM2;
+            } else if (it.kind === 'park') {
+              hasPark = true;
+            } else if (it.kind === 'water') {
+              hasWater = true;
+            } else if (it.kind === 'urban') {
+              hasUrbanLanduse = true;
+            }
+          }
+        }
+      }
+
+      if (hasVectorDetail) {
+        const cell = computeMorphologyFromCounts(
+          buildingCount,
+          buildingAreaSum,
+          heightSum,
+          hasPark,
+          hasWater,
+          hasUrbanLanduse,
+          true,
+          sampleAreaM2
+        );
+        if (morphologyCoordCache.size >= MAX_MORPH_CACHE) {
+          const firstKey = morphologyCoordCache.keys().next().value;
+          if (firstKey) morphologyCoordCache.delete(firstKey);
+        }
+        morphologyCoordCache.set(cacheKey, cell);
+        cells[y * width + x] = cell;
+      } else {
+        const cached = morphologyCoordCache.get(cacheKey);
+        cells[y * width + x] = cached ?? { ...RURAL_OPEN_MORPHOLOGY, hasVectorDetail: false };
+      }
     }
   }
 
@@ -308,7 +493,7 @@ export function extractNearbyBuildings(
  */
 export function extractViewportBuildings(
   map: MapLibreMap,
-  limit = 220
+  limit = 90
 ): BuildingFootprint[] {
   if (map.getZoom() < 14.5) return [];
   const vecSource = findVectorSource(map);
@@ -337,16 +522,18 @@ export function extractViewportBuildings(
       seen.add(key);
 
       const { heightM, minHeightM } = extractBuildingHeightM(f);
+      if (heightM < 8) continue;
       out.push({
         id: String(f.id ?? key),
         ring,
         heightM,
         minHeightM,
       });
-      if (out.length >= limit) break;
+      if (out.length >= limit * 2) break;
     }
   } catch {
     return [];
   }
-  return out;
+  out.sort((a, b2) => b2.heightM - a.heightM);
+  return out.slice(0, limit);
 }

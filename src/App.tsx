@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
+import { AboutModal } from './components/AboutModal';
 import { CompareDrawer } from './components/CompareDrawer';
 import { HoverTooltip } from './components/HoverTooltip';
 import { InspectorCard } from './components/InspectorCard';
@@ -76,7 +77,7 @@ export const App: React.FC = () => {
   const handleCaptureSnapshot = useCallback(async () => {
     const adapter = adapterRef.current;
     const state = useMapStore.getState();
-    const dataUrl = adapter?.captureCanvasDataUrl();
+    const dataUrl = await adapter?.captureCanvasDataUrl();
     if (!dataUrl) {
       state.showToast('warning', 'Map canvas not ready for snapshot export');
       return;
@@ -119,6 +120,7 @@ export const App: React.FC = () => {
       <HoverTooltip />
       <InspectorCard />
       <CompareDrawer />
+      <AboutModal />
 
       {toast && (
         <div

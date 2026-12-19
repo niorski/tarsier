@@ -3,7 +3,12 @@ import {
   buildClimatologyFallbackGrid,
   buildClimatologyFallbackPoint,
 } from '../data/climatologyFallback';
-import { buildSnappedGrid, type SnappedGridSpec } from '../data/gridSnap';
+import {
+  buildGlobalBackdropGrid,
+  buildSnappedGrid,
+  isViewportInsideGridCore,
+  type SnappedGridSpec,
+} from '../data/gridSnap';
 import { openMeteoProvider, RateLimitError } from '../data/openMeteoProvider';
 import type { BasemapAdapter, MapPin, ViewportBounds } from '../map/BasemapAdapter';
 import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
@@ -23,6 +28,7 @@ import { computeForecastUncertainty, projectClimateHorizon } from '../thermal/un
 import { computeUTCI } from '../thermal/utci';
 import { runThermalGridComputation } from '../thermal/worker';
 import type {
+  ClimateDeltaGridPayload,
   ComputedThermalGrid,
   EnsembleSpreadGridPayload,
   RawWeatherGridPayload,
@@ -48,6 +54,12 @@ function getContourLevelsForMetric(metricId: MetricId): number[] {
   }
 }
 
+function horizonFamilyOf(h: ProjectionHorizon | null): string {
+  if (!h) return '';
+  if (h === '48h' || h === '2035' || h === '2050') return '48h-family';
+  return h;
+}
+
 export function useThermalController(
   adapterRef: React.RefObject<BasemapAdapter | null>,
   isReady: boolean,
@@ -56,16 +68,26 @@ export function useThermalController(
   const workerRef = useRef<Worker | null>(null);
   const pendingWorkerReqRef = useRef<ThermalComputeRequest | null>(null);
   const lastPointerInfoRef = useRef<{ lngLat: [number, number]; point: [number, number] } | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverInfoRef = useRef<{ lngLat: [number, number]; point: [number, number] } | null>(null);
+
   const jobCounterRef = useRef(0);
+  const globalJobCounterRef = useRef(1_000_000);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const globalAbortRef = useRef<AbortController | null>(null);
   const pointAbortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const lastGridSpecRef = useRef<SnappedGridSpec | null>(null);
   const lastFetchedHorizonRef = useRef<ProjectionHorizon | null>(null);
+  const lastGlobalHorizonFamilyRef = useRef<string>('');
   const lastWeatherRef = useRef<RawWeatherGridPayload | null>(null);
+  const lastGlobalWeatherRef = useRef<RawWeatherGridPayload | null>(null);
   const lastEnsembleRef = useRef<EnsembleSpreadGridPayload | null>(null);
+  const lastClimateDeltaRef = useRef<ClimateDeltaGridPayload | null>(null);
   const computedGridRef = useRef<ComputedThermalGrid | null>(null);
+  const globalGridRef = useRef<ComputedThermalGrid | null>(null);
+  const lastShadowSignatureRef = useRef<string>('');
 
   // Subscribe to store slices
   const theme = useMapStore((s) => s.theme);
@@ -77,6 +99,7 @@ export function useThermalController(
   const opacity = useMapStore((s) => s.opacity);
   const showContours = useMapStore((s) => s.showContours);
   const showUncertaintyHatch = useMapStore((s) => s.showUncertaintyHatch);
+  const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const exposureMode = useMapStore((s) => s.exposureMode);
   const horizon = useMapStore((s) => s.horizon);
@@ -87,33 +110,28 @@ export function useThermalController(
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
-  function updateHoverFromPointer(
-    info: { lngLat: [number, number]; point: [number, number] } | null
+  function sampleFromGrid(
+    grid: ComputedThermalGrid,
+    lng: number,
+    lat: number,
+    hourIdx: number,
+    metric: MetricId,
+    fallbackMiss: number
   ) {
-    const grid = computedGridRef.current;
-    if (!info || !grid) {
-      useMapStore.getState().setHoverReadout(null);
-      return;
-    }
-
-    const s = useMapStore.getState();
-    const h = Math.min(s.hourIndex, Math.max(0, grid.hoursCount - 1));
+    const h = Math.min(hourIdx, Math.max(0, grid.hoursCount - 1));
     const cellCount = grid.width * grid.height;
     const start = h * cellCount;
     const end = start + cellCount;
 
     const val = interpolateBilinearMercator(
-      grid.metrics[s.activeMetric].subarray(start, end),
+      grid.metrics[metric].subarray(start, end),
       grid.width,
       grid.height,
       grid.bounds,
-      info.lngLat[0],
-      info.lngLat[1]
+      lng,
+      lat
     );
-    if (val === null) {
-      useMapStore.getState().setHoverReadout(null);
-      return;
-    }
+    if (val === null) return null;
 
     const utciVal =
       interpolateBilinearMercator(
@@ -121,8 +139,8 @@ export function useThermalController(
         grid.width,
         grid.height,
         grid.bounds,
-        info.lngLat[0],
-        info.lngLat[1]
+        lng,
+        lat
       ) ?? val;
 
     const uhiVal =
@@ -131,8 +149,8 @@ export function useThermalController(
         grid.width,
         grid.height,
         grid.bounds,
-        info.lngLat[0],
-        info.lngLat[1]
+        lng,
+        lat
       ) ?? 0;
 
     const missVal =
@@ -141,17 +159,62 @@ export function useThermalController(
         grid.width,
         grid.height,
         grid.bounds,
-        info.lngLat[0],
-        info.lngLat[1]
-      ) ?? s.viewportMeanMissPct;
+        lng,
+        lat
+      ) ?? fallbackMiss;
+
+    return { val, utciVal, uhiVal, missVal };
+  }
+
+  function updateHoverFromPointer(
+    info: { lngLat: [number, number]; point: [number, number] } | null
+  ) {
+    if (!info) {
+      useMapStore.getState().setHoverReadout(null);
+      return;
+    }
+
+    const s = useMapStore.getState();
+    let lng = info.lngLat[0];
+    while (lng < -180) lng += 360;
+    while (lng > 180) lng -= 360;
+    const lat = info.lngLat[1];
+
+    // Prefer high-resolution regional grid; seamlessly fall back to global backdrop outside bounds
+    let hit = computedGridRef.current
+      ? sampleFromGrid(
+          computedGridRef.current,
+          lng,
+          lat,
+          s.hourIndex,
+          s.activeMetric,
+          s.viewportMeanMissPct
+        )
+      : null;
+
+    if (!hit && globalGridRef.current) {
+      hit = sampleFromGrid(
+        globalGridRef.current,
+        lng,
+        lat,
+        s.hourIndex,
+        s.activeMetric,
+        s.viewportMeanMissPct
+      );
+    }
+
+    if (!hit) {
+      useMapStore.getState().setHoverReadout(null);
+      return;
+    }
 
     useMapStore.getState().setHoverReadout({
-      lngLat: info.lngLat,
+      lngLat: [lng, lat],
       point: info.point,
-      value: val,
-      utciC: utciVal,
-      uhiDeltaC: uhiVal,
-      missProbabilityPct: Math.round(missVal),
+      value: hit.val,
+      utciC: hit.utciVal,
+      uhiDeltaC: hit.uhiVal,
+      missProbabilityPct: Math.round(hit.missVal),
     });
   }
 
@@ -168,9 +231,19 @@ export function useThermalController(
           useMapStore.getState().setStatusFlags({ isComputingWorker: false });
           return;
         }
-        if (msg.type === 'computed' && msg.result.jobId === jobCounterRef.current) {
-          pendingWorkerReqRef.current = null;
-          applyComputedGrid(msg.result);
+        if (msg.type === 'computed') {
+          if (msg.result.jobId >= 1_000_000) {
+            if (msg.result.jobId === globalJobCounterRef.current) {
+              globalGridRef.current = msg.result;
+              pushFrameToAdapter(useMapStore.getState().hourIndex);
+              if (lastPointerInfoRef.current) {
+                updateHoverFromPointer(lastPointerInfoRef.current);
+              }
+            }
+          } else if (msg.result.jobId === jobCounterRef.current) {
+            pendingWorkerReqRef.current = null;
+            applyComputedGrid(msg.result);
+          }
         }
       };
       worker.onerror = () => {
@@ -193,7 +266,7 @@ export function useThermalController(
     }
   }, []);
 
-  // Helper to apply computed grid into store & map layers
+  // Helper to apply computed detail grid into store & map layers
   function applyComputedGrid(result: ComputedThermalGrid) {
     computedGridRef.current = result;
     const store = useMapStore.getState();
@@ -221,6 +294,7 @@ export function useThermalController(
       hourlyIsoUtc: result.hourlyIsoUtc,
       timestampsUtcMs: Array.from(result.timestampsUtcMs),
       usedEnsemble: result.usedEnsemble,
+      usedCmip6: Boolean(result.usedCmip6),
       viewportMeanMissPct: Math.round(result.hourlyMeanMissPct[safeIdx] ?? 12),
       viewportMeanSigmaC: Number((result.hourlyMeanSigmaC[safeIdx] ?? 1.1).toFixed(2)),
     });
@@ -235,40 +309,43 @@ export function useThermalController(
     }
   }
 
-  function pushFrameToAdapter(frameHourIdx: number) {
+  function pushFrameToAdapter(frameHourIdx: number, allowShadowUpdate = true) {
     const adapter = adapterRef.current;
-    const grid = computedGridRef.current;
-    if (!adapter || !grid) return;
+    const detailGrid = computedGridRef.current;
+    const globalGrid = globalGridRef.current;
+    if (!adapter || (!detailGrid && !globalGrid)) return;
 
     const state = useMapStore.getState();
-    const cellCount = grid.width * grid.height;
-    const h = Math.max(0, Math.min(grid.hoursCount - 1, frameHourIdx));
-    const start = h * cellCount;
-    const end = start + cellCount;
+    const makeOverlay = (g: ComputedThermalGrid) => {
+      const cellCount = g.width * g.height;
+      const h = Math.max(0, Math.min(g.hoursCount - 1, frameHourIdx));
+      const start = h * cellCount;
+      const end = start + cellCount;
+      return {
+        bounds: g.bounds,
+        width: g.width,
+        height: g.height,
+        values: g.metrics[state.activeMetric].subarray(start, end),
+        missProbabilityPct: g.missProbabilityPct.subarray(start, end),
+        metricId: state.activeMetric,
+        colorMode: state.colorMode,
+        colorblindSafe: state.colorblindSafe,
+        opacity: state.opacity,
+        showUncertaintyHatch: state.showUncertaintyHatch,
+      };
+    };
 
-    const metricArray = grid.metrics[state.activeMetric];
-    const slice = metricArray.subarray(start, end);
-    const missSlice = grid.missProbabilityPct.subarray(start, end);
+    const detailOverlay = detailGrid ? makeOverlay(detailGrid) : null;
+    const globalOverlay = globalGrid ? makeOverlay(globalGrid) : null;
+    adapter.setThermalOverlay(detailOverlay, globalOverlay);
 
-    adapter.setThermalOverlay({
-      bounds: grid.bounds,
-      width: grid.width,
-      height: grid.height,
-      values: slice,
-      missProbabilityPct: missSlice,
-      metricId: state.activeMetric,
-      colorMode: state.colorMode,
-      colorblindSafe: state.colorblindSafe,
-      opacity: state.opacity,
-      showUncertaintyHatch: state.showUncertaintyHatch,
-    });
-
-    if (state.showContours) {
+    const activeForContours = detailOverlay ?? globalOverlay;
+    if (state.showContours && activeForContours) {
       const contours = generateIsolineContours(
-        slice,
-        grid.width,
-        grid.height,
-        grid.bounds,
+        activeForContours.values,
+        activeForContours.width,
+        activeForContours.height,
+        activeForContours.bounds,
         getContourLevelsForMetric(state.activeMetric)
       );
       adapter.setContours(contours, state.theme);
@@ -276,30 +353,65 @@ export function useThermalController(
       adapter.setContours(null, state.theme);
     }
 
-    // Update solar lighting & 3D building shadows
-    const utcMs = grid.timestampsUtcMs[h] ?? Date.now();
+    const refGrid = detailGrid ?? globalGrid!;
+    const safeH = Math.max(0, Math.min(refGrid.hoursCount - 1, frameHourIdx));
+    const utcMs = refGrid.timestampsUtcMs[safeH] ?? Date.now();
     const [centerLng, centerLat] = state.viewportCenter;
     const solarPos = getSolarPosition(centerLat, centerLng, utcMs);
     adapter.setSunPosition(solarPos.azimuthDeg, solarPos.altitudeDeg);
 
-    if (state.is3D && state.viewportZoom >= 14.5) {
-      const buildings = adapter.getViewportBuildings(200);
-      const shadows = projectBuildingShadowsGeoJSON(buildings, solarPos);
-      adapter.setBuildingShadows(shadows);
+    if (!allowShadowUpdate) return;
+
+    const shadowSig = `${state.is3D}:${state.viewportZoom >= 14.5}:${safeH}:${centerLat.toFixed(3)},${centerLng.toFixed(3)}`;
+    if (shadowSig !== lastShadowSignatureRef.current && !state.isPlaying) {
+      lastShadowSignatureRef.current = shadowSig;
+      if (state.is3D && state.viewportZoom >= 14.5) {
+        const buildings = adapter.getViewportBuildings(65);
+        const shadows = projectBuildingShadowsGeoJSON(buildings, solarPos);
+        adapter.setBuildingShadows(shadows);
+      } else {
+        adapter.setBuildingShadows(null);
+      }
+    }
+  }
+
+  function dispatchGlobalWorkerCompute(globalWeather: RawWeatherGridPayload) {
+    const state = useMapStore.getState();
+    const jobId = ++globalJobCounterRef.current;
+    const req: ThermalComputeRequest = {
+      type: 'compute',
+      jobId,
+      weather: globalWeather,
+      ensemble: null,
+      climateDelta: lastClimateDeltaRef.current,
+      morphology: null,
+      options: {
+        uhiEnabled: false,
+        exposureMode: state.exposureMode,
+        horizon: state.horizon,
+        climateScenario: state.climateScenario,
+        referenceNowUtcMs: state.referenceNowUtcMs,
+      },
+    };
+    if (workerRef.current) {
+      workerRef.current.postMessage(req);
     } else {
-      adapter.setBuildingShadows(null);
+      globalGridRef.current = runThermalGridComputation(req);
+      pushFrameToAdapter(state.hourIndex, false);
     }
   }
 
   function dispatchWorkerCompute(
     weather: RawWeatherGridPayload,
-    ensemble: EnsembleSpreadGridPayload | null
+    ensemble: EnsembleSpreadGridPayload | null,
+    climateDelta: ClimateDeltaGridPayload | null = lastClimateDeltaRef.current
   ) {
     const adapter = adapterRef.current;
     const state = useMapStore.getState();
-    const morphology = adapter
-      ? adapter.sampleUrbanMorphologyGrid(weather.bounds, weather.width, weather.height)
-      : null;
+    const morphology =
+      adapter && state.viewportZoom >= 11.5
+        ? adapter.sampleUrbanMorphologyGrid(weather.bounds, weather.width, weather.height)
+        : null;
 
     const jobId = ++jobCounterRef.current;
     state.setStatusFlags({ isComputingWorker: true });
@@ -309,6 +421,7 @@ export function useThermalController(
       jobId,
       weather,
       ensemble,
+      climateDelta,
       morphology,
       options: {
         uhiEnabled: state.uhiEnabled,
@@ -329,26 +442,76 @@ export function useThermalController(
     }
   }
 
+  async function ensureGlobalBackdrop(targetHorizon: ProjectionHorizon) {
+    const family = horizonFamilyOf(targetHorizon);
+    if (lastGlobalWeatherRef.current && lastGlobalHorizonFamilyRef.current === family) {
+      dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
+      return;
+    }
+
+    globalAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    globalAbortRef.current = ctrl;
+
+    const gSpec = buildGlobalBackdropGrid(targetHorizon);
+    try {
+      const gRes = await openMeteoProvider.fetchWeatherGrid(gSpec, targetHorizon, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      lastGlobalWeatherRef.current = gRes.payload;
+      lastGlobalHorizonFamilyRef.current = family;
+      dispatchGlobalWorkerCompute(gRes.payload);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof RateLimitError || !lastGlobalWeatherRef.current) {
+        const fb = buildClimatologyFallbackGrid(gSpec, targetHorizon);
+        lastGlobalWeatherRef.current = fb;
+        lastGlobalHorizonFamilyRef.current = family;
+        dispatchGlobalWorkerCompute(fb);
+      }
+    }
+  }
+
   async function fetchAndComputeForViewport(vp: ViewportBounds, forceHorizon?: ProjectionHorizon) {
     const state = useMapStore.getState();
     const targetHorizon = forceHorizon ?? state.horizon;
     const gridSpec = buildSnappedGrid(vp, targetHorizon);
-
-    // Determine whether we already hold exact weather data for this snapped grid & horizon family
     const horizonFamilyChanged =
-      lastFetchedHorizonRef.current !== targetHorizon &&
-      !(
-        ['48h', '2035', '2050'].includes(lastFetchedHorizonRef.current ?? '') &&
-        ['48h', '2035', '2050'].includes(targetHorizon)
-      );
+      horizonFamilyOf(lastFetchedHorizonRef.current) !== horizonFamilyOf(targetHorizon);
+
+    // Ensure seamless global backdrop is always loaded/cached for this horizon family
+    void ensureGlobalBackdrop(targetHorizon);
+
+    // World-Locked stability fast path: if viewport is comfortably inside the inner core
+    // of the current lattice tier AND horizon family is unchanged, do ZERO refetching & ZERO shifts!
+    if (
+      lastGridSpecRef.current &&
+      !horizonFamilyChanged &&
+      lastWeatherRef.current &&
+      lastGridSpecRef.current.zoomBand === gridSpec.zoomBand &&
+      lastGridSpecRef.current.snapStepDeg === gridSpec.snapStepDeg &&
+      isViewportInsideGridCore(vp, lastGridSpecRef.current)
+    ) {
+      // Only re-dispatch worker when horizon button explicitly changed (e.g. 48h -> 2035 -> 2050)
+      if (lastFetchedHorizonRef.current !== targetHorizon) {
+        lastFetchedHorizonRef.current = targetHorizon;
+        dispatchWorkerCompute(lastWeatherRef.current, lastEnsembleRef.current);
+        if (targetHorizon === '2035' || targetHorizon === '2050') {
+          void maybeFetchCmip6Delta(lastGridSpecRef.current, targetHorizon, lastWeatherRef.current);
+        }
+      }
+      return;
+    }
 
     if (
       lastGridSpecRef.current?.key === gridSpec.key &&
       !horizonFamilyChanged &&
       lastWeatherRef.current
     ) {
-      // Zero duplicate API calls — recompute locally with fresh morphology / options
+      lastFetchedHorizonRef.current = targetHorizon;
       dispatchWorkerCompute(lastWeatherRef.current, lastEnsembleRef.current);
+      if (targetHorizon === '2035' || targetHorizon === '2050') {
+        void maybeFetchCmip6Delta(gridSpec, targetHorizon, lastWeatherRef.current);
+      }
       return;
     }
 
@@ -369,20 +532,23 @@ export function useThermalController(
       lastGridSpecRef.current = gridSpec;
       lastFetchedHorizonRef.current = targetHorizon;
       lastWeatherRef.current = weatherRes.payload;
+      lastEnsembleRef.current = null;
+      lastClimateDeltaRef.current = null;
 
       // Immediately render fast deterministic + skill-decay thermal field
-      dispatchWorkerCompute(weatherRes.payload, null);
+      dispatchWorkerCompute(weatherRes.payload, null, null);
       state.setStatusFlags({ isFetchingWeather: false, isFallbackData: false });
 
-      // In parallel / background, fetch 31-member GFS ensemble spread for 48h/7d/14d
-      if (targetHorizon !== '2035' && targetHorizon !== '2050') {
+      if (targetHorizon === '2035' || targetHorizon === '2050') {
+        void maybeFetchCmip6Delta(gridSpec, targetHorizon, weatherRes.payload, controller.signal);
+      } else {
         openMeteoProvider
           .fetchEnsembleSpreadGrid(gridSpec, targetHorizon, controller.signal)
           .then((ensPayload) => {
             if (controller.signal.aborted || !ensPayload) return;
             if (lastWeatherRef.current === weatherRes.payload) {
               lastEnsembleRef.current = ensPayload;
-              dispatchWorkerCompute(weatherRes.payload, ensPayload);
+              dispatchWorkerCompute(weatherRes.payload, ensPayload, null);
             }
           })
           .catch(() => undefined);
@@ -395,21 +561,54 @@ export function useThermalController(
         if (lastWeatherRef.current && !horizonFamilyChanged) {
           state.showToast('warning', 'Open-Meteo busy (429) — showing cached thermal grid');
         } else {
-          // Activate explicitly disclosed astronomical climatology fallback so app stays interactive
           const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
           lastGridSpecRef.current = gridSpec;
           lastFetchedHorizonRef.current = targetHorizon;
           lastWeatherRef.current = fallbackPayload;
           lastEnsembleRef.current = null;
+          lastClimateDeltaRef.current = null;
           state.setStatusFlags({ isFallbackData: true });
-          dispatchWorkerCompute(fallbackPayload, null);
+          dispatchWorkerCompute(fallbackPayload, null, null);
           state.showToast(
             'warning',
             'Open-Meteo IP quota reached (429) — showing modeled climatology fallback'
           );
         }
+      } else if (!lastWeatherRef.current) {
+        const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
+        lastGridSpecRef.current = gridSpec;
+        lastFetchedHorizonRef.current = targetHorizon;
+        lastWeatherRef.current = fallbackPayload;
+        lastEnsembleRef.current = null;
+        lastClimateDeltaRef.current = null;
+        state.setStatusFlags({ isFallbackData: true });
+        dispatchWorkerCompute(fallbackPayload, null, null);
+        state.showToast(
+          'warning',
+          'Open-Meteo unavailable — showing modeled climatology fallback'
+        );
       } else {
         state.showToast('error', 'Unable to refresh weather grid — showing cached view');
+      }
+    }
+  }
+
+  async function maybeFetchCmip6Delta(
+    gridSpec: SnappedGridSpec,
+    targetHorizon: '2035' | '2050',
+    weatherPayload: RawWeatherGridPayload,
+    signal?: AbortSignal
+  ) {
+    const year: 2035 | 2050 = targetHorizon === '2035' ? 2035 : 2050;
+    const delta = await openMeteoProvider
+      .fetchClimateDeltaGrid(gridSpec, year, signal)
+      .catch(() => null);
+    if (signal?.aborted || !delta) return;
+    if (lastWeatherRef.current === weatherPayload) {
+      lastClimateDeltaRef.current = delta;
+      dispatchWorkerCompute(weatherPayload, null, delta);
+      if (lastGlobalWeatherRef.current) {
+        dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
       }
     }
   }
@@ -419,7 +618,9 @@ export function useThermalController(
     const adapter = adapterRef.current;
     if (!isReady || !adapter) return;
 
-    if (computedGridRef.current) {
+    adapter.setNaturalFeaturesVisible(useMapStore.getState().showNaturalFeatures);
+
+    if (computedGridRef.current || globalGridRef.current) {
       pushFrameToAdapter(useMapStore.getState().hourIndex);
     }
 
@@ -439,12 +640,19 @@ export function useThermalController(
 
     const unsubStyleReady = adapter.onStyleReady(() => {
       const s = useMapStore.getState();
+      adapter.setNaturalFeaturesVisible(s.showNaturalFeatures);
       pushFrameToAdapter(s.hourIndex);
     });
 
     const unsubMove = adapter.onPointerMove((info) => {
       lastPointerInfoRef.current = info;
-      updateHoverFromPointer(info);
+      pendingHoverInfoRef.current = info;
+      if (hoverRafRef.current === null) {
+        hoverRafRef.current = requestAnimationFrame(() => {
+          hoverRafRef.current = null;
+          updateHoverFromPointer(pendingHoverInfoRef.current);
+        });
+      }
     });
 
     const unsubClick = adapter.onClick((lngLat) => {
@@ -453,7 +661,10 @@ export function useThermalController(
 
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
       fetchAbortRef.current?.abort();
+      globalAbortRef.current?.abort();
       pointAbortRef.current?.abort();
       unsubSettled();
       unsubStyleReady();
@@ -682,10 +893,19 @@ export function useThermalController(
     const displayName =
       customName ?? `${lngLat[1].toFixed(3)}°, ${lngLat[0].toFixed(3)}°`;
 
-    // Instant interpolated preview from grid
-    if (rawWeather) {
-      const hCount = rawWeather.timestampsUtcMs.length;
-      const cellCount = rawWeather.width * rawWeather.height;
+    // Instant interpolated preview from regional grid (or global backdrop if clicked outside regional bounds)
+    const previewWeather =
+      rawWeather &&
+      lngLat[0] >= rawWeather.bounds[0] &&
+      lngLat[0] <= rawWeather.bounds[2] &&
+      lngLat[1] >= rawWeather.bounds[1] &&
+      lngLat[1] <= rawWeather.bounds[3]
+        ? rawWeather
+        : lastGlobalWeatherRef.current ?? rawWeather;
+
+    if (previewWeather) {
+      const hCount = previewWeather.timestampsUtcMs.length;
+      const cellCount = previewWeather.width * previewWeather.height;
       const interp = (arr: Float32Array) => {
         const out = new Float32Array(hCount);
         for (let h = 0; h < hCount; h++) {
@@ -693,9 +913,9 @@ export function useThermalController(
           out[h] =
             interpolateBilinearMercator(
               slice,
-              rawWeather.width,
-              rawWeather.height,
-              rawWeather.bounds,
+              previewWeather.width,
+              previewWeather.height,
+              previewWeather.bounds,
               lngLat[0],
               lngLat[1]
             ) ?? slice[0]!;
@@ -705,24 +925,24 @@ export function useThermalController(
 
       const elev =
         interpolateBilinearMercator(
-          rawWeather.elevationsM,
-          rawWeather.width,
-          rawWeather.height,
-          rawWeather.bounds,
+          previewWeather.elevationsM,
+          previewWeather.width,
+          previewWeather.height,
+          previewWeather.bounds,
           lngLat[0],
           lngLat[1]
         ) ?? 0;
 
       const { timeline, uhiNow } = buildTimelineFromArrays(
-        rawWeather.timestampsUtcMs,
-        rawWeather.hourlyIsoUtc,
-        interp(rawWeather.taC),
-        interp(rawWeather.rhPct),
-        interp(rawWeather.v10Ms),
-        interp(rawWeather.ghiWm2),
-        interp(rawWeather.dniWm2),
-        interp(rawWeather.dhiWm2),
-        interp(rawWeather.cloudCoverPct)
+        previewWeather.timestampsUtcMs,
+        previewWeather.hourlyIsoUtc,
+        interp(previewWeather.taC),
+        interp(previewWeather.rhPct),
+        interp(previewWeather.v10Ms),
+        interp(previewWeather.ghiWm2),
+        interp(previewWeather.dniWm2),
+        interp(previewWeather.dhiWm2),
+        interp(previewWeather.cloudCoverPct)
       );
 
       const curP = timeline[curHourIdx] ?? timeline[0];
@@ -855,6 +1075,11 @@ export function useThermalController(
   }, [isReady, terrainEnabled]);
 
   useEffect(() => {
+    if (!isReady) return;
+    adapterRef.current?.setNaturalFeaturesVisible(showNaturalFeatures);
+  }, [isReady, showNaturalFeatures]);
+
+  useEffect(() => {
     if (flyToRequest) {
       adapterRef.current?.flyTo(flyToRequest.lngLat, flyToRequest.zoom);
     }
@@ -883,6 +1108,9 @@ export function useThermalController(
       if (inspected) {
         inspectCoordinate(inspected.lngLat, inspected.name);
       }
+    }
+    if (lastGlobalWeatherRef.current) {
+      dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
     }
   }, [uhiEnabled, exposureMode, climateScenario]);
 

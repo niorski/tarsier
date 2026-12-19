@@ -66,6 +66,7 @@ export interface UncertaintyInput {
   isClimateProjection?: boolean;
   climateYear?: 2035 | 2050;
   climateScenario?: ClimateScenario;
+  cmip6SpreadC?: number | null;
 }
 
 /**
@@ -91,8 +92,12 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
     source = 'climate-scenario';
     const yearsAhead = input.climateYear === 2050 ? 24 : 9;
     const scenarioSpread = input.climateScenario === 'ssp585' ? 0.65 : 0.4;
+    const gcmExtra =
+      input.cmip6SpreadC !== null && input.cmip6SpreadC !== undefined && Number.isFinite(input.cmip6SpreadC)
+        ? Math.min(1.4, input.cmip6SpreadC * 0.6)
+        : 0;
     // Multi-model GCM + internal weather variability + emissions uncertainty
-    sigmaModelC = 1.9 + (yearsAhead / 24) * 1.65 + scenarioSpread;
+    sigmaModelC = Math.hypot(1.9 + (yearsAhead / 24) * 1.65 + scenarioSpread, gcmExtra);
   } else if (
     input.ensembleSpread &&
     (input.ensembleSpread.sigmaTaC > 0 ||
@@ -189,11 +194,16 @@ export interface ClimateProjectionParams {
   svf: number;
   year: 2035 | 2050;
   scenario: ClimateScenario;
+  /** Optional live CMIP6 HighResMIP delta (°C) vs 2018-2022 baseline (SSP5-8.5 reference) */
+  cmip6DeltaSsp585C?: number | null;
+  /** Optional inter-model spread (°C) between EC-Earth3P-HR and MRI-AGCM3-2-S */
+  cmip6SpreadC?: number | null;
 }
 
 /**
- * Projects future regional warming (IPCC AR6 CMIP6 latitude-weighted deltas + urban compounding)
- * over observed local baseline weather for 2035 and 2050 relocation planning.
+ * Projects future regional warming (CMIP6 HighResMIP deltas when available, otherwise
+ * IPCC AR6 latitude-weighted amplification + urban compounding) over observed local
+ * baseline weather for 2035 and 2050 relocation planning.
  */
 export function projectClimateHorizon(params: ClimateProjectionParams): {
   taProjectedC: number;
@@ -208,20 +218,33 @@ export function projectClimateHorizon(params: ClimateProjectionParams): {
   warmingDeltaC: number;
   uncertainty: UncertaintyResult;
 } {
-  // IPCC AR6 global-mean warming delta relative to 2025 baseline + latitude amplification
-  const baseGlobalDelta =
-    params.year === 2035
-      ? params.scenario === 'ssp585'
-        ? 0.55
-        : 0.42
-      : params.scenario === 'ssp585'
-      ? 1.55
-      : 0.98;
-
-  const absLat = Math.abs(params.lat);
-  const polarAmp = absLat > 45 ? 1 + ((absLat - 45) / 45) * 0.65 : 1 + (absLat / 45) * 0.12;
   const urbanCompound = params.uhiAirDeltaC > 0 ? 1 + Math.min(0.22, params.uhiAirDeltaC * 0.05) : 1;
-  const warmingDeltaC = baseGlobalDelta * polarAmp * urbanCompound;
+  let warmingDeltaC: number;
+
+  if (
+    params.cmip6DeltaSsp585C !== null &&
+    params.cmip6DeltaSsp585C !== undefined &&
+    Number.isFinite(params.cmip6DeltaSsp585C)
+  ) {
+    // IPCC AR6 WG1 Table SPM.1 scenario scaling relative to HighResMIP SSP5-8.5 trajectory
+    const scenarioRatio =
+      params.scenario === 'ssp585' ? 1.0 : params.year === 2035 ? 0.85 : 0.72;
+    warmingDeltaC = Math.max(0.0, params.cmip6DeltaSsp585C) * scenarioRatio * urbanCompound;
+  } else {
+    // IPCC AR6 global-mean warming delta relative to 2025 baseline + latitude amplification
+    const baseGlobalDelta =
+      params.year === 2035
+        ? params.scenario === 'ssp585'
+          ? 0.55
+          : 0.42
+        : params.scenario === 'ssp585'
+        ? 1.55
+        : 0.98;
+
+    const absLat = Math.abs(params.lat);
+    const polarAmp = absLat > 45 ? 1 + ((absLat - 45) / 45) * 0.65 : 1 + (absLat / 45) * 0.12;
+    warmingDeltaC = baseGlobalDelta * polarAmp * urbanCompound;
+  }
 
   const taProjectedC = params.taC + warmingDeltaC;
   // Clausius-Clapeyron holds specific humidity roughly near constant / slight RH dip over land
@@ -253,6 +276,7 @@ export function projectClimateHorizon(params: ClimateProjectionParams): {
     isClimateProjection: true,
     climateYear: params.year,
     climateScenario: params.scenario,
+    cmip6SpreadC: params.cmip6SpreadC,
   });
 
   return {

@@ -2,14 +2,58 @@ import { computeAuxiliaryIndices } from './indices';
 import { computeSolarMRT } from './mrt';
 import { getSolarPosition } from './solar';
 import type { EnsembleSpreadSample, MetricId, UrbanMorphologyCell } from './types';
-import { computeUrbanHeatIsland, RURAL_OPEN_MORPHOLOGY } from './uhi';
+import {
+  computeUrbanHeatIsland,
+  RURAL_OPEN_MORPHOLOGY,
+  STANDARD_URBAN_CORE_MORPHOLOGY,
+} from './uhi';
 import { computeForecastUncertainty, projectClimateHorizon } from './uncertainty';
 import { computeUTCI } from './utci';
 import type {
+  ClimateDeltaGridPayload,
   EnsembleSpreadGridPayload,
   ThermalComputeRequest,
   ThermalWorkerResponse,
 } from './workerTypes';
+
+function sampleClimateDeltaBilinear(
+  deltaGrid: ClimateDeltaGridPayload | null | undefined,
+  year: 2035 | 2050,
+  u: number,
+  v: number
+): { deltaSsp585C: number; spreadC: number } | null {
+  if (!deltaGrid || deltaGrid.year !== year || deltaGrid.width < 1 || deltaGrid.height < 1) {
+    return null;
+  }
+  const dw = deltaGrid.width;
+  const dh = deltaGrid.height;
+  const gx = Math.max(0, Math.min(dw - 1, u * (dw - 1)));
+  const gy = Math.max(0, Math.min(dh - 1, v * (dh - 1)));
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const x1 = Math.min(dw - 1, x0 + 1);
+  const y1 = Math.min(dh - 1, y0 + 1);
+  const tx = gx - x0;
+  const ty = gy - y0;
+
+  const bilerp = (arr: Float32Array): number | null => {
+    const a = arr[y0 * dw + x0] ?? NaN;
+    const b = arr[y0 * dw + x1] ?? NaN;
+    const c = arr[y1 * dw + x0] ?? NaN;
+    const d = arr[y1 * dw + x1] ?? NaN;
+    if (Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c) && Number.isFinite(d)) {
+      return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    }
+    const valid = [a, b, c, d].filter((val) => Number.isFinite(val));
+    if (valid.length === 0) return null;
+    return valid.reduce((acc, val) => acc + val, 0) / valid.length;
+  };
+
+  const dVal = bilerp(deltaGrid.deltaSsp585C);
+  if (dVal === null) return null;
+  const sVal = bilerp(deltaGrid.modelSpreadC) ?? 0.45;
+  return { deltaSsp585C: dVal, spreadC: sVal };
+}
 
 function sampleEnsembleNearestOrBilinear(
   ensemble: EnsembleSpreadGridPayload | null,
@@ -50,7 +94,7 @@ function sampleEnsembleNearestOrBilinear(
 }
 
 export function runThermalGridComputation(req: ThermalComputeRequest) {
-  const { weather, ensemble, morphology, options } = req;
+  const { weather, ensemble, climateDelta, morphology, options } = req;
   const { width, height, bounds } = weather;
   const hoursCount = weather.timestampsUtcMs.length;
   const cellCount = width * height;
@@ -76,6 +120,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
   const isClimate = options.horizon === '2035' || options.horizon === '2050';
   const climateYear: 2035 | 2050 = options.horizon === '2035' ? 2035 : 2050;
   const fSun = options.exposureMode === 'sun' ? 1.0 : 0.0;
+  let usedCmip6Any = false;
 
   for (let h = 0; h < hoursCount; h++) {
     const utcMs = weather.timestampsUtcMs[h]!;
@@ -128,15 +173,33 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           localSolarHour,
         });
 
-        const uhiAirDelta = options.uhiEnabled ? uhi.totalAirDeltaC : 0;
-        const taEffective = taRaw + uhiAirDelta;
-        const svfEffective = options.uhiEnabled ? uhi.svfEffective : 1.0;
-        const groundAlbedo = options.uhiEnabled ? uhi.groundAlbedo : 0.2;
-        const groundHeatingCoeff = options.uhiEnabled ? uhi.groundHeatingCoeff : 0.015;
+        // For non-detailed regional/global cells, preserve NWP Ta identically (0.0 °C bias),
+        // while still populating the UHI ΔT map layer with Oke LCZ 2–3 Heat Trap Potential.
+        if (morph.hasVectorDetail) {
+          metrics.uhi_delta[idx] = uhi.totalAirDeltaC;
+        } else {
+          const potentialUhi = computeUrbanHeatIsland({
+            morphology: STANDARD_URBAN_CORE_MORPHOLOGY,
+            taC: taRaw,
+            v10Ms: v10Raw,
+            cloudCoverPct: cloudRaw,
+            ghiWm2: ghiRaw,
+            solarAltitudeDeg: solar.altitudeDeg,
+            localSolarHour,
+          });
+          metrics.uhi_delta[idx] = potentialUhi.totalAirDeltaC;
+        }
 
-        metrics.uhi_delta[idx] = uhi.totalAirDeltaC;
+        const uhiAirDelta = options.uhiEnabled && morph.hasVectorDetail ? uhi.totalAirDeltaC : 0;
+        const taEffective = taRaw + uhiAirDelta;
+        const svfEffective = options.uhiEnabled && morph.hasVectorDetail ? uhi.svfEffective : 1.0;
+        const groundAlbedo = options.uhiEnabled && morph.hasVectorDetail ? uhi.groundAlbedo : 0.2;
+        const groundHeatingCoeff =
+          options.uhiEnabled && morph.hasVectorDetail ? uhi.groundHeatingCoeff : 0.015;
 
         if (isClimate) {
+          const cmipSample = sampleClimateDeltaBilinear(climateDelta, climateYear, uNorm, vNorm);
+          if (cmipSample) usedCmip6Any = true;
           const proj = projectClimateHorizon({
             taC: taEffective,
             rhPct: rhRaw,
@@ -155,6 +218,8 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
             svf: svfEffective,
             year: climateYear,
             scenario: options.climateScenario,
+            cmip6DeltaSsp585C: cmipSample?.deltaSsp585C ?? null,
+            cmip6SpreadC: cmipSample?.spreadC ?? null,
           });
           metrics.air_temp[idx] = proj.taProjectedC;
           metrics.mrt[idx] = proj.tmrtProjectedC;
@@ -201,7 +266,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
             leadHours,
             cloudCoverPct: cloudRaw,
             ghiWm2: ghiRaw,
-            uhiEnabled: options.uhiEnabled,
+            uhiEnabled: options.uhiEnabled && morph.hasVectorDetail,
             zoom: weather.zoom,
             ensembleSpread: ensSample,
           });
@@ -233,6 +298,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
     hourlyMeanMissPct,
     hourlyMeanSigmaC,
     usedEnsemble: Boolean(ensemble && !isClimate),
+    usedCmip6: usedCmip6Any && isClimate,
   };
 }
 

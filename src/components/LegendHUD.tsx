@@ -16,6 +16,8 @@ export const LegendHUD: React.FC = () => {
   const viewportZoom = useMapStore((s) => s.viewportZoom);
   const horizon = useMapStore((s) => s.horizon);
   const isFallbackData = useMapStore((s) => s.isFallbackData);
+  const usedCmip6 = useMapStore((s) => s.usedCmip6);
+  const setAboutOpen = useMapStore((s) => s.setAboutOpen);
 
   const [stressKeyOpen, setStressKeyOpen] = useState(false);
 
@@ -26,12 +28,23 @@ export const LegendHUD: React.FC = () => {
   const hoverNorm =
     hoverReadout !== null ? normalizeMetricValue(activeMetric, hoverReadout.value) : null;
 
+  const resolutionLabel =
+    activeMetric === 'uhi_delta' && viewportZoom < 11.5
+      ? 'Urban Heat Trap Potential (LCZ 2–3 ref)'
+      : viewportZoom >= 11.5 && uhiEnabled
+      ? 'Open-sky + OSM UHI • ~9 km NWP grid'
+      : 'Regional NWP ~9 km (ECMWF / GFS / ICON)';
+
   const exposureLabel =
-    exposureMode === 'shade'
-      ? 'Shade preview'
-      : uhiEnabled
-      ? 'Open-sky + UHI morphology'
-      : 'Regional open-sky';
+    exposureMode === 'shade' ? 'Shade preview' : resolutionLabel;
+
+  const sourceLine = isFallbackData
+    ? 'Climatology Fallback (Open-Meteo 429)'
+    : horizon === '2035' || horizon === '2050'
+    ? usedCmip6
+      ? 'CMIP6 HighResMIP (EC-Earth3P • MRI)'
+      : 'IPCC AR6 + Open-Meteo Baseline'
+    : 'Open-Meteo (ECMWF IFS • NOAA GFS • ICON)';
 
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -40,7 +53,7 @@ export const LegendHUD: React.FC = () => {
       <aside
         id="hc-legend-hud"
         aria-label="Thermal Map Legend"
-        className="fixed right-2.5 bottom-2.5 z-20 hidden w-[345px] md:block"
+        className="fixed right-2.5 bottom-2.5 z-20 hidden w-[360px] md:block"
       >
         <div className="hc-panel rounded-2xl p-3">
           {/* Header */}
@@ -52,10 +65,7 @@ export const LegendHUD: React.FC = () => {
                   {meta.isDelta ? `Δ°${tempUnit}` : `°${tempUnit}`}
                 </span>
               </div>
-              <div className="text-[10px] opacity-65">
-                {exposureLabel} •{' '}
-                {viewportZoom >= 14 ? 'Regional ~1–11 km + vector UHI' : 'Regional ~1–11 km grid'}
-              </div>
+              <div className="text-[10px] opacity-65">{exposureLabel}</div>
             </div>
 
             <button
@@ -111,6 +121,52 @@ export const LegendHUD: React.FC = () => {
             </div>
           </div>
 
+          {/* Lightweight Illustrated Natural Features Strip */}
+          <div
+            id="hc-natural-legend"
+            className="mt-1 flex items-center justify-between gap-2 border-t border-black/8 pt-1.5 text-[9.5px] opacity-80 dark:border-white/10"
+          >
+            <span className="flex items-center gap-1" title="Parks, forests & green spaces tend to be cooler">
+              <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden="true">
+                <circle cx="8" cy="6.2" r="4.3" fill="#16A34A" fillOpacity="0.85" />
+                <rect x="7" y="9.8" width="2" height="4" rx="0.5" fill="#15803D" />
+              </svg>
+              <span>Parks & Woods</span>
+            </span>
+            <span className="flex items-center gap-1" title="Oceans, bays, lakes & rivers moderate heat">
+              <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden="true">
+                <path
+                  d="M1.5 6.5c1.8-1.8 3.6-1.8 5.2 0s3.4 1.8 5.2 0c1-.9 1.8-1.2 2.6-1"
+                  fill="none"
+                  stroke="#0284C7"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M1.5 11c1.8-1.8 3.6-1.8 5.2 0s3.4 1.8 5.2 0c1-.9 1.8-1.2 2.6-1"
+                  fill="none"
+                  stroke="#38BDF8"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>Water & Rivers</span>
+            </span>
+            <span className="flex items-center gap-1" title="Higher elevation ridges cool air temperatures">
+              <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden="true">
+                <path
+                  d="M1.5 12.5L6 5.5l3 4.2 2-2.7 3.5 5.5z"
+                  fill="#64748B"
+                  fillOpacity="0.35"
+                  stroke="#475569"
+                  strokeWidth="1.2"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Higher Ground</span>
+            </span>
+          </div>
+
           {/* Expandable 10-band UTCI key or metric explanation */}
           {stressKeyOpen && (
             <div className="hc-subtle-box hc-scrollbar mt-2 max-h-48 overflow-y-auto rounded-xl p-2 text-[11px]">
@@ -145,7 +201,7 @@ export const LegendHUD: React.FC = () => {
             </div>
           )}
 
-          {/* Honest Disclaimers & Attribution Footer */}
+          {/* Honest Disclaimers & Explicit Data Citations Footer */}
           {meta.disclaimer && (
             <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-500/12 px-2 py-1.5 text-[10px] text-amber-800 dark:text-amber-200">
               <Info className="mt-0.5 h-3 w-3 shrink-0" />
@@ -153,15 +209,18 @@ export const LegendHUD: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-1.5 flex items-center justify-between border-t border-black/8 pt-1.5 text-[9.5px] opacity-60 dark:border-white/10">
-            <span>
-              {isFallbackData
-                ? 'Climatology Fallback (Open-Meteo 429)'
-                : horizon === '2035' || horizon === '2050'
-                ? 'IPCC AR6 + Open-Meteo Baseline'
-                : 'Weather: Open-Meteo (CC BY 4.0)'}
-            </span>
-            <span>© OpenFreeMap • OSM</span>
+          <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-black/8 pt-1.5 text-[9.5px] opacity-70 dark:border-white/10">
+            <span className="truncate">{sourceLine}</span>
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="shrink-0 font-semibold text-orange-700 underline decoration-dotted underline-offset-2 hover:opacity-85 dark:text-orange-300"
+            >
+              About & Sources
+            </button>
+          </div>
+          <div className="mt-0.5 text-[9px] opacity-55">
+            Basemap: © OpenStreetMap • OpenFreeMap / CARTO / Esri
           </div>
         </div>
       </aside>
@@ -206,9 +265,30 @@ export const LegendHUD: React.FC = () => {
               <span>{formatMetricTick((minDomain + maxDomain) / 2, tempUnit, activeMetric)}</span>
               <span>{formatMetricTick(maxDomain, tempUnit, activeMetric)}</span>
             </div>
+            <div className="mt-2.5 flex flex-wrap gap-3 text-[11px] opacity-85">
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Parks & Woods
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-sky-500" /> Water & Rivers
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-slate-500/60" /> Higher Ground
+              </span>
+            </div>
             <p className="mt-2 text-[11px] opacity-80">{meta.description}</p>
-            <div className="mt-2 text-[10px] opacity-60">
-              Weather: Open-Meteo (CC BY 4.0) • © OpenFreeMap • OSM
+            <div className="mt-2 flex items-center justify-between text-[10px] opacity-70">
+              <span>{sourceLine}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setAboutOpen(true);
+                }}
+                className="font-semibold text-orange-700 underline dark:text-orange-300"
+              >
+                About & Sources
+              </button>
             </div>
           </div>
         </div>

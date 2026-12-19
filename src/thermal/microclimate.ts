@@ -164,8 +164,8 @@ export function computeBuildingShadowAndSVF(
 }
 
 /**
- * Projects 3D building footprints into ground shadow GeoJSON polygons
- * opposite the current solar azimuth for real-time 3D shadow rendering.
+ * Projects top tall 3D building footprints into lightweight shifted ground shadow
+ * polygons opposite the current solar azimuth (~8× fewer polygons than per-edge strips).
  */
 export function projectBuildingShadowsGeoJSON(
   buildings: readonly BuildingFootprint[],
@@ -187,39 +187,32 @@ export function projectBuildingShadowsGeoJSON(
   const dirNorth = Math.cos(shadowAzRad);
   const tanAlt = Math.tan(Math.max(4, solarPos.altitudeDeg) * DEG_TO_RAD);
 
+  const candidates = buildings
+    .filter((b) => b.heightM >= 10 && b.ring.length >= 4)
+    .sort((a, b) => b.heightM - a.heightM)
+    .slice(0, 65);
+
   const features: Array<{
     type: 'Feature';
     properties: { heightM: number };
     geometry: { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
   }> = [];
 
-  for (const b of buildings) {
-    if (b.heightM < 3 || b.ring.length < 4) continue;
+  for (const b of candidates) {
     const refPoint = b.ring[0]!;
     const mLng = metersPerDegLng(refPoint[1]);
-    const shadowLengthM = Math.min(130, (b.heightM - b.minHeightM) / tanAlt);
-    if (shadowLengthM < 1.2) continue;
+    const shadowLengthM = Math.min(115, (b.heightM - b.minHeightM) / tanAlt);
+    if (shadowLengthM < 2.0) continue;
 
     const dLng = (dirEast * shadowLengthM) / mLng;
     const dLat = (dirNorth * shadowLengthM) / METERS_PER_DEG_LAT;
 
-    // Build shadow footprint strips for each edge of the building extruded along shadow vector
-    for (let i = 0; i < b.ring.length - 1; i++) {
-      const a = b.ring[i]!;
-      const c = b.ring[i + 1]!;
-      const poly: Array<[number, number]> = [
-        [a[0], a[1]],
-        [c[0], c[1]],
-        [c[0] + dLng, c[1] + dLat],
-        [a[0] + dLng, a[1] + dLat],
-        [a[0], a[1]],
-      ];
-      features.push({
-        type: 'Feature',
-        properties: { heightM: b.heightM },
-        geometry: { type: 'Polygon', coordinates: [poly] },
-      });
-    }
+    const shifted: Array<[number, number]> = b.ring.map(([lng, lat]) => [lng + dLng, lat + dLat]);
+    features.push({
+      type: 'Feature',
+      properties: { heightM: b.heightM },
+      geometry: { type: 'Polygon', coordinates: [shifted] },
+    });
   }
 
   return { type: 'FeatureCollection', features };

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildSnappedGrid } from '../../src/data/gridSnap';
+import {
+  buildGlobalBackdropGrid,
+  buildSnappedGrid,
+  isViewportInsideGridCore,
+} from '../../src/data/gridSnap';
 import {
   generateIsolineContours,
   interpolateBilinearMercator,
@@ -65,5 +69,44 @@ describe('Mercator Grid Snapping, Bilinear Interpolation & Marching Squares', ()
     expect(fc.type).toBe('FeatureCollection');
     expect(fc.features.length).toBeGreaterThan(2);
     expect(fc.features[0]?.geometry.type).toBe('LineString');
+  });
+
+  it('produces identical world-locked lattice coordinates across window resizes', () => {
+    const narrow = buildSnappedGrid(
+      { west: 120.75, south: 14.35, east: 121.25, north: 14.85, zoom: 11 },
+      '48h'
+    );
+    const wide = buildSnappedGrid(
+      { west: 120.2, south: 14.1, east: 121.8, north: 15.1, zoom: 11 },
+      '48h'
+    );
+
+    expect(wide.key).toBe(narrow.key);
+    expect(wide.bounds).toEqual(narrow.bounds);
+    expect(Array.from(wide.lats)).toEqual(Array.from(narrow.lats));
+    expect(Array.from(wide.lngs)).toEqual(Array.from(narrow.lngs));
+    expect(isViewportInsideGridCore({ west: 120.9, south: 14.5, east: 121.1, north: 14.7, zoom: 11 }, narrow)).toBe(true);
+    expect(isViewportInsideGridCore({ west: 110.0, south: 10.0, east: 130.0, north: 20.0, zoom: 11 }, narrow)).toBe(false);
+  });
+
+  it('builds a seamless global backdrop grid spaced uniformly in Mercator Y', () => {
+    const g48 = buildGlobalBackdropGrid('48h');
+    expect(g48.width * g48.height).toBeLessThanOrEqual(48);
+    expect(g48.bounds[0]).toBe(-180);
+    expect(g48.bounds[2]).toBe(180);
+
+    const g14 = buildGlobalBackdropGrid('14d');
+    expect(g14.width * g14.height).toBeLessThanOrEqual(25);
+
+    const rowMyDiffs: number[] = [];
+    for (let y = 0; y < g48.height - 1; y++) {
+      const my0 = latToMercatorY(g48.lats[y * g48.width]!);
+      const my1 = latToMercatorY(g48.lats[(y + 1) * g48.width]!);
+      rowMyDiffs.push(my1 - my0);
+    }
+    const mean = rowMyDiffs.reduce((a, b) => a + b, 0) / rowMyDiffs.length;
+    for (const d of rowMyDiffs) {
+      expect(Math.abs(d - mean)).toBeLessThan(0.01);
+    }
   });
 });

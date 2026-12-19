@@ -24,6 +24,8 @@ export interface RawWeatherGridPayload {
   dniWm2: Float32Array;
   dhiWm2: Float32Array;
   cloudCoverPct: Float32Array;
+  /** Optional source attribution string describing the model blend */
+  sourceCitation?: string;
 }
 
 export interface EnsembleSpreadGridPayload {
@@ -34,6 +36,17 @@ export interface EnsembleSpreadGridPayload {
   sigmaRhPct: Float32Array;
   sigmaV10Ms: Float32Array;
   sigmaGhiWm2: Float32Array;
+}
+
+export interface ClimateDeltaGridPayload {
+  year: 2035 | 2050;
+  width: number;
+  height: number;
+  bounds: [number, number, number, number];
+  /** Mean CMIP6 warming delta (°C) vs 2018-2022 baseline for SSP5-8.5 reference */
+  deltaSsp585C: Float32Array;
+  /** Inter-model spread (°C) between EC-Earth3P-HR and MRI-AGCM3-2-S */
+  modelSpreadC: Float32Array;
 }
 
 export interface UrbanMorphologyGridPayload {
@@ -47,6 +60,7 @@ export interface ThermalComputeRequest {
   jobId: number;
   weather: RawWeatherGridPayload;
   ensemble: EnsembleSpreadGridPayload | null;
+  climateDelta?: ClimateDeltaGridPayload | null;
   morphology: UrbanMorphologyGridPayload | null;
   options: {
     uhiEnabled: boolean;
@@ -76,6 +90,8 @@ export interface ComputedThermalGrid {
   hourlyMeanSigmaC: Float32Array;
   /** Whether real ensemble spread was applied */
   usedEnsemble: boolean;
+  /** Whether live CMIP6 HighResMIP warming deltas were applied */
+  usedCmip6?: boolean;
 }
 
 export interface ThermalWorkerSuccess {

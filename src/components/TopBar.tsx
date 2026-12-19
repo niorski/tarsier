@@ -5,6 +5,7 @@ import {
   Check,
   Compass,
   GitCompare,
+  Info,
   Layers,
   LocateFixed,
   Mountain,
@@ -76,6 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onCaptureSnapshot, onSelectLocat
   const compareCount = useMapStore((s) => s.compareLocations.length);
   const isCompareOpen = useMapStore((s) => s.isCompareOpen);
   const setCompareOpen = useMapStore((s) => s.setCompareOpen);
+  const setAboutOpen = useMapStore((s) => s.setAboutOpen);
   const showToast = useMapStore((s) => s.showToast);
 
   const [query, setQuery] = useState('');
@@ -397,6 +399,19 @@ export const TopBar: React.FC<TopBarProps> = ({ onCaptureSnapshot, onSelectLocat
               {compareCount}
             </span>
           )}
+        </button>
+
+        {/* About / Sources Button */}
+        <button
+          id="hc-about-btn"
+          type="button"
+          onClick={() => setAboutOpen(true)}
+          className="hc-panel flex h-11 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition hover:opacity-90"
+          title="About Tarsier & Data Sources"
+          aria-label="About Tarsier"
+        >
+          <Info className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+          <span className="hidden xl:inline">About</span>
         </button>
 
         {/* Share + PNG Snapshot */}

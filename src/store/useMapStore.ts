@@ -146,6 +146,7 @@ export interface MapStoreState {
   opacity: number;
   showContours: boolean;
   showUncertaintyHatch: boolean;
+  showNaturalFeatures: boolean;
   uhiEnabled: boolean;
   exposureMode: ExposureMode;
 
@@ -167,6 +168,7 @@ export interface MapStoreState {
   viewportMeanMissPct: number;
   viewportMeanSigmaC: number;
   usedEnsemble: boolean;
+  usedCmip6: boolean;
   activeUncertaintySample: UncertaintyResult | null;
 
   // Data status
@@ -176,12 +178,13 @@ export interface MapStoreState {
   lastUpdatedLabel: string;
   toast: ToastNotice | null;
 
-  // Inspection & comparison
+  // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
   inspected: InspectedLocationData | null;
   inspectorTab: 'going_out' | 'uhi' | 'livability';
   compareLocations: SavedCompareLocation[];
   isCompareOpen: boolean;
+  isAboutOpen: boolean;
 
   // Actions
   setTheme: (theme: MapTheme) => void;
@@ -193,6 +196,7 @@ export interface MapStoreState {
   setOpacity: (opacity: number) => void;
   setShowContours: (show: boolean) => void;
   setShowUncertaintyHatch: (show: boolean) => void;
+  setShowNaturalFeatures: (show: boolean) => void;
   setUhiEnabled: (enabled: boolean) => void;
   setExposureMode: (mode: ExposureMode) => void;
   setTempUnit: (unit: TemperatureUnit) => void;
@@ -209,6 +213,7 @@ export interface MapStoreState {
     hourlyIsoUtc: string[];
     timestampsUtcMs: number[];
     usedEnsemble: boolean;
+    usedCmip6?: boolean;
     viewportMeanMissPct: number;
     viewportMeanSigmaC: number;
   }) => void;
@@ -226,6 +231,7 @@ export interface MapStoreState {
   pinInspectedToCompare: () => void;
   removeCompareLocation: (id: string) => void;
   setCompareOpen: (open: boolean) => void;
+  setAboutOpen: (open: boolean) => void;
 }
 
 export const useMapStore = create<MapStoreState>((set, get) => ({
@@ -245,6 +251,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   opacity: 0.68,
   showContours: false,
   showUncertaintyHatch: true,
+  showNaturalFeatures: true,
   uhiEnabled: hashInit.uhiEnabled ?? true,
   exposureMode: 'sun',
 
@@ -263,6 +270,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   viewportMeanMissPct: 11,
   viewportMeanSigmaC: 1.05,
   usedEnsemble: false,
+  usedCmip6: false,
   activeUncertaintySample: null,
 
   isFetchingWeather: false,
@@ -276,6 +284,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   inspectorTab: 'going_out',
   compareLocations: [],
   isCompareOpen: false,
+  isAboutOpen:
+    typeof window !== 'undefined' && window.location.hash.replace(/^#/, '') === 'about',
 
   setTheme: (theme) => set({ theme }),
   set3D: (is3D) => set({ is3D }),
@@ -286,6 +296,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setOpacity: (opacity) => set({ opacity }),
   setShowContours: (showContours) => set({ showContours }),
   setShowUncertaintyHatch: (showUncertaintyHatch) => set({ showUncertaintyHatch }),
+  setShowNaturalFeatures: (showNaturalFeatures) => set({ showNaturalFeatures }),
   setUhiEnabled: (uhiEnabled) => set({ uhiEnabled }),
   setExposureMode: (exposureMode) => set({ exposureMode }),
   setTempUnit: (tempUnit) => set({ tempUnit }),
@@ -317,6 +328,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       hourlyIsoUtc: meta.hourlyIsoUtc,
       timestampsUtcMs: meta.timestampsUtcMs,
       usedEnsemble: meta.usedEnsemble,
+      usedCmip6: meta.usedCmip6 ?? false,
       viewportMeanMissPct: meta.viewportMeanMissPct,
       viewportMeanSigmaC: meta.viewportMeanSigmaC,
       hourIndex: Math.min(s.hourIndex, Math.max(0, meta.hoursCount - 1)),
@@ -327,6 +339,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setHoverReadout: (hoverReadout) => set({ hoverReadout }),
   setInspected: (inspected) => set({ inspected }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
+  setAboutOpen: (isAboutOpen) => set({ isAboutOpen }),
 
   pinInspectedToCompare: () => {
     const { inspected, compareLocations } = get();

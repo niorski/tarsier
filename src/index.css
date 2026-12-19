@@ -8,9 +8,9 @@
     --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --hc-surface: rgba(252, 251, 248, 0.90);
-    --hc-surface-elevated: rgba(255, 255, 255, 0.95);
-    --hc-surface-subtle: rgba(241, 245, 249, 0.78);
+    --hc-surface: rgba(252, 251, 248, 0.93);
+    --hc-surface-elevated: rgba(255, 255, 255, 0.96);
+    --hc-surface-subtle: rgba(241, 245, 249, 0.85);
     --hc-border: rgba(15, 23, 42, 0.11);
     --hc-border-strong: rgba(15, 23, 42, 0.20);
     --hc-text: #0f172a;
@@ -22,9 +22,9 @@
   }
 
   [data-theme='dark'] {
-    --hc-surface: rgba(15, 20, 28, 0.88);
-    --hc-surface-elevated: rgba(20, 27, 38, 0.95);
-    --hc-surface-subtle: rgba(30, 41, 59, 0.75);
+    --hc-surface: rgba(15, 20, 28, 0.91);
+    --hc-surface-elevated: rgba(20, 27, 38, 0.96);
+    --hc-surface-subtle: rgba(30, 41, 59, 0.82);
     --hc-border: rgba(226, 232, 240, 0.13);
     --hc-border-strong: rgba(226, 232, 240, 0.24);
     --hc-text: #f1f5f9;
@@ -62,20 +62,31 @@
 
 .hc-panel {
   background: var(--hc-surface);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
   border: 1px solid var(--hc-border);
   box-shadow: var(--hc-shadow);
   color: var(--hc-text);
+  contain: layout style;
 }
 
 .hc-panel-elevated {
   background: var(--hc-surface-elevated);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
   border: 1px solid var(--hc-border);
   box-shadow: var(--hc-shadow);
   color: var(--hc-text);
+  contain: layout style;
+}
+
+.hc-tooltip-fast {
+  background: var(--hc-surface-elevated);
+  border: 1px solid var(--hc-border-strong);
+  box-shadow: var(--hc-shadow);
+  color: var(--hc-text);
+  will-change: transform;
+  contain: layout style paint;
 }
 
 .hc-subtle-box {

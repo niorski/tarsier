@@ -1,4 +1,8 @@
-import type { EnsembleSpreadGridPayload, RawWeatherGridPayload } from '../thermal/workerTypes';
+import type {
+  ClimateDeltaGridPayload,
+  EnsembleSpreadGridPayload,
+  RawWeatherGridPayload,
+} from '../thermal/workerTypes';
 import type { EnsembleSpreadSample, ProjectionHorizon } from '../thermal/types';
 import type { SnappedGridSpec } from './gridSnap';
 
@@ -16,6 +20,7 @@ export interface PointForecastDetail {
   dhiWm2: Float32Array;
   cloudCoverPct: Float32Array;
   ensembleSpreadHourly: Array<EnsembleSpreadSample | null>;
+  sourceCitation?: string;
 }
 
 export interface WeatherProvider {
@@ -31,6 +36,12 @@ export interface WeatherProvider {
     horizon: ProjectionHorizon,
     signal?: AbortSignal
   ): Promise<EnsembleSpreadGridPayload | null>;
+
+  fetchClimateDeltaGrid?(
+    grid: SnappedGridSpec,
+    year: 2035 | 2050,
+    signal?: AbortSignal
+  ): Promise<ClimateDeltaGridPayload | null>;
 
   fetchPointDetail(
     lat: number,

@@ -50,7 +50,11 @@ export interface BasemapAdapter {
   set3DMode(enabled: boolean): void;
   setTerrainEnabled(enabled: boolean): void;
   setSunPosition(azimuthDeg: number, altitudeDeg: number): void;
-  setThermalOverlay(input: ThermalGridOverlayInput | null): void;
+  setThermalOverlay(
+    input: ThermalGridOverlayInput | null,
+    globalBackdrop?: ThermalGridOverlayInput | null
+  ): void;
+  setNaturalFeaturesVisible(visible: boolean): void;
   setContours(geojson: ContourCollection | null, theme: MapTheme): void;
   setBuildingShadows(geojson: { type: 'FeatureCollection'; features: unknown[] } | null): void;
   setPins(pins: MapPin[]): void;
@@ -63,7 +67,7 @@ export interface BasemapAdapter {
   sampleUrbanMorphologyAt(lngLat: [number, number]): UrbanMorphologyCell;
   getNearbyBuildings(lngLat: [number, number], radiusM?: number): BuildingFootprint[];
   getViewportBuildings(limit?: number): BuildingFootprint[];
-  captureCanvasDataUrl(): string | null;
+  captureCanvasDataUrl(): Promise<string | null>;
   onViewportSettled(cb: (bounds: ViewportBounds) => void): () => void;
   onStyleReady(cb: () => void): () => void;
   onPointerMove(cb: (info: { lngLat: [number, number]; point: [number, number] } | null) => void): () => void;

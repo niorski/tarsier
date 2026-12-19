@@ -13,13 +13,13 @@ const VERTEX_SHADER_FLAT = `#version 300 es
 precision highp float;
 in vec2 a_uv;
 uniform mat4 u_matrix;
-uniform vec4 u_merc_bounds; // [mercWest, mercSouth, mercEast, mercNorth]
-out vec2 v_uv;
+uniform vec4 u_plane_merc; // [minMx, southMy, maxMx, northMy]
+out vec2 v_world_merc;
 
 void main() {
-  float mx = mix(u_merc_bounds.x, u_merc_bounds.z, a_uv.x);
-  float my = mix(u_merc_bounds.y, u_merc_bounds.w, a_uv.y);
-  v_uv = a_uv;
+  float mx = mix(u_plane_merc.x, u_plane_merc.z, a_uv.x);
+  float my = mix(u_plane_merc.y, u_plane_merc.w, a_uv.y);
+  v_world_merc = vec2(mx, my);
   gl_Position = u_matrix * vec4(mx, my, 0.0, 1.0);
 }
 `;
@@ -27,121 +27,104 @@ void main() {
 const VERTEX_SHADER_TERRAIN = `#version 300 es
 precision highp float;
 in vec2 a_uv;
-uniform vec4 u_tile_merc;   // [tileWest, tileSouth, tileEast, tileNorth]
-uniform vec4 u_merc_bounds; // [mercWest, mercSouth, mercEast, mercNorth]
-out vec2 v_uv;
+uniform vec4 u_tile_merc; // [tileWest, tileSouth, tileEast, tileNorth]
+out vec2 v_world_merc;
 
 void main() {
   vec2 clipPos = a_uv * 2.0 - 1.0;
   float mx = mix(u_tile_merc.x, u_tile_merc.z, a_uv.x);
   float my = mix(u_tile_merc.y, u_tile_merc.w, a_uv.y);
-  float gridU = (mx - u_merc_bounds.x) / max(1e-7, u_merc_bounds.z - u_merc_bounds.x);
-  float gridV = (u_merc_bounds.y - my) / max(1e-7, u_merc_bounds.y - u_merc_bounds.w);
-  v_uv = vec2(gridU, gridV);
+  v_world_merc = vec2(mx, my);
   gl_Position = vec4(clipPos, 0.0, 1.0);
 }
 `;
 
+// Fast dual-texture compositing fragment shader:
+// Uses pre-upsampled 64x64 monotone-clamped bicubic scalar textures with hardware bilinear sampling
+// so each fragment executes only 1–2 texture reads instead of 16 cubic reads (~4× faster GPU).
 const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
-in vec2 v_uv;
+in vec2 v_world_merc;
 
-uniform sampler2D u_data_tex;
+uniform sampler2D u_global_tex;
+uniform sampler2D u_detail_tex;
 uniform sampler2D u_lut_tex;
-uniform vec2 u_grid_size;
+uniform vec4 u_global_merc; // [minMx, southMy, maxMx, northMy]
+uniform vec4 u_detail_merc; // [westMx, southMy, eastMx, northMy]
+uniform float u_has_global;
+uniform float u_has_detail;
 uniform float u_opacity;
 uniform float u_show_hatch;
 uniform float u_is_categorical;
 
 out vec4 fragColor;
 
-float catmullRom(float p0, float p1, float p2, float p3, float t) {
-  float t2 = t * t;
-  float t3 = t2 * t;
-  return 0.5 * (
-    (2.0 * p1) +
-    (-p0 + p2) * t +
-    (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-    (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
-  );
-}
-
-// Decodes 16-bit normalized scalar value packed into R (high byte) & G (low byte)
-// B = valid flag (>0.5 valid), A = miss probability [0..1]
-vec3 sampleTexel(vec2 ij) {
-  vec2 clamped = clamp(ij, vec2(0.0), u_grid_size - 1.0);
-  vec2 uv = (clamped + 0.5) / u_grid_size;
-  vec4 raw = texture(u_data_tex, uv);
+vec3 decodeTex(vec4 raw) {
   float val = (raw.r * 65280.0 + raw.g * 255.0) / 65535.0;
   return vec3(val, raw.b, raw.a);
 }
 
 void main() {
-  if (v_uv.x < 0.0 || v_uv.x > 1.0 || v_uv.y < 0.0 || v_uv.y > 1.0) {
+  float totalWeight = 0.0;
+  float scalarVal = 0.0;
+  float missProb = 0.0;
+
+  // 1. Sample seamless global thermal backdrop (hardware REPEAT wraps smoothly across antimeridian)
+  if (u_has_global > 0.5) {
+    float gSpanY = max(1e-7, u_global_merc.y - u_global_merc.w);
+    float gv = (u_global_merc.y - v_world_merc.y) / gSpanY;
+    float polarWeight = smoothstep(-0.12, 0.0, gv) * smoothstep(1.12, 1.0, gv);
+    if (polarWeight > 0.005) {
+      vec3 gSample = decodeTex(texture(u_global_tex, vec2(v_world_merc.x, clamp(gv, 0.0, 1.0))));
+      if (gSample.y > 0.25) {
+        scalarVal = gSample.x;
+        missProb = gSample.z;
+        totalWeight = polarWeight;
+      }
+    }
+  }
+
+  // 2. Seamlessly blend regional/metro/city detail scalar field BEFORE LUT colorization
+  if (u_has_detail > 0.5) {
+    float dSpanX = max(1e-7, u_detail_merc.z - u_detail_merc.x);
+    float dSpanY = max(1e-7, u_detail_merc.y - u_detail_merc.w);
+    float du = (v_world_merc.x - u_detail_merc.x) / dSpanX;
+    float dv = (u_detail_merc.y - v_world_merc.y) / dSpanY;
+
+    // Support wrapped world copies (e.g., Pacific view showing +1 or -1 world shift)
+    if (du < 0.0) du = (v_world_merc.x + 1.0 - u_detail_merc.x) / dSpanX;
+    if (du > 1.0) du = (v_world_merc.x - 1.0 - u_detail_merc.x) / dSpanX;
+
+    if (du >= 0.0 && du <= 1.0 && dv >= 0.0 && dv <= 1.0) {
+      vec3 dSample = decodeTex(texture(u_detail_tex, vec2(du, dv)));
+      if (dSample.y > 0.25) {
+        float featherX = dSpanX < 0.95
+          ? smoothstep(0.0, 0.14, du) * smoothstep(1.0, 0.86, du)
+          : 1.0;
+        float featherY = smoothstep(0.0, 0.14, dv) * smoothstep(1.0, 0.86, dv);
+        float feather = featherX * featherY;
+
+        if (totalWeight > 0.5) {
+          scalarVal = mix(scalarVal, dSample.x, feather);
+          missProb = mix(missProb, dSample.z, feather);
+        } else {
+          scalarVal = dSample.x;
+          missProb = dSample.z;
+          totalWeight = feather;
+        }
+      }
+    }
+  }
+
+  if (totalWeight < 0.01) {
     discard;
   }
 
-  vec2 coord = v_uv * (u_grid_size - 1.0);
-  vec2 iBase = floor(coord);
-  vec2 f = coord - iBase;
-
-  // Center 2x2 bilinear taps for validity check & fallback
-  vec3 c00 = sampleTexel(iBase);
-  vec3 c10 = sampleTexel(iBase + vec2(1.0, 0.0));
-  vec3 c01 = sampleTexel(iBase + vec2(0.0, 1.0));
-  vec3 c11 = sampleTexel(iBase + vec2(1.0, 1.0));
-
-  float validMin = min(min(c00.y, c10.y), min(c01.y, c11.y));
-  if (validMin < 0.5) {
-    discard;
-  }
-
-  float normVal = 0.0;
-  float bilinearVal = mix(mix(c00.x, c10.x, f.x), mix(c01.x, c11.x, f.x), f.y);
-
-  // Explicit 4-row Catmull-Rom bicubic sampling (no dynamic array indexing for strict ANGLE/Metal GPUs)
-  vec3 s00 = sampleTexel(iBase + vec2(-1.0, -1.0));
-  vec3 s10 = sampleTexel(iBase + vec2( 0.0, -1.0));
-  vec3 s20 = sampleTexel(iBase + vec2( 1.0, -1.0));
-  vec3 s30 = sampleTexel(iBase + vec2( 2.0, -1.0));
-
-  vec3 s01 = sampleTexel(iBase + vec2(-1.0,  0.0));
-  vec3 s31 = sampleTexel(iBase + vec2( 2.0,  0.0));
-
-  vec3 s02 = sampleTexel(iBase + vec2(-1.0,  1.0));
-  vec3 s32 = sampleTexel(iBase + vec2( 2.0,  1.0));
-
-  vec3 s03 = sampleTexel(iBase + vec2(-1.0,  2.0));
-  vec3 s13 = sampleTexel(iBase + vec2( 0.0,  2.0));
-  vec3 s23 = sampleTexel(iBase + vec2( 1.0,  2.0));
-  vec3 s33 = sampleTexel(iBase + vec2( 2.0,  2.0));
-
-  float outerValid = min(
-    min(min(s00.y, s10.y), min(s20.y, s30.y)),
-    min(
-      min(min(s01.y, s31.y), min(s02.y, s32.y)),
-      min(min(s03.y, s13.y), min(s23.y, s33.y))
-    )
-  );
-
-  if (outerValid >= 0.5) {
-    float r0 = catmullRom(s00.x, s10.x, s20.x, s30.x, f.x);
-    float r1 = catmullRom(s01.x, c00.x, c10.x, s31.x, f.x);
-    float r2 = catmullRom(s02.x, c01.x, c11.x, s32.x, f.x);
-    float r3 = catmullRom(s03.x, s13.x, s23.x, s33.x, f.x);
-    normVal = clamp(catmullRom(r0, r1, r2, r3, f.y), 0.0, 1.0);
-  } else {
-    normVal = clamp(bilinearVal, 0.0, 1.0);
-  }
-
-  // LUT lookup (nearest bin for categorical mode prevents band-edge muddiness)
-  float lutCoord = normVal;
+  float lutCoord = clamp(scalarVal, 0.0, 1.0);
   if (u_is_categorical > 0.5) {
-    lutCoord = (floor(normVal * 255.0) + 0.5) / 256.0;
+    lutCoord = (floor(lutCoord * 255.0) + 0.5) / 256.0;
   }
   vec4 color = texture(u_lut_tex, vec2(lutCoord, 0.5));
-
-  float missProb = mix(mix(c00.z, c10.z, f.x), mix(c01.z, c11.z, f.x), f.y);
   vec3 finalRgb = color.rgb;
 
   // Cartographic uncertainty hatch when forecast miss probability exceeds 22%
@@ -149,19 +132,10 @@ void main() {
     float strength = clamp((missProb - 0.22) / 0.55, 0.0, 1.0);
     float diag = fract((gl_FragCoord.x + gl_FragCoord.y) / 11.0);
     float lineMask = 1.0 - smoothstep(0.0, 0.22, abs(diag - 0.5));
-    // Subtle dark/light alternating stripe so hatch reads clearly on any thermal hue
-    finalRgb = mix(finalRgb, vec3(0.98, 0.99, 1.0), lineMask * strength * 0.32);
+    finalRgb = mix(finalRgb, vec3(0.98, 0.99, 1.0), lineMask * strength * 0.28);
   }
 
-  // Edge feathering across outer 2% to blend seamlessly with surrounding geography
-  float edgeFade =
-    smoothstep(0.0, 0.025, v_uv.x) *
-    smoothstep(1.0, 0.975, v_uv.x) *
-    smoothstep(0.0, 0.025, v_uv.y) *
-    smoothstep(1.0, 0.975, v_uv.y);
-
-  float alpha = clamp(color.a * u_opacity * edgeFade, 0.0, 1.0);
-  // Premultiplied alpha for MapLibre default blendFunc(ONE, ONE_MINUS_SRC_ALPHA)
+  float alpha = clamp(color.a * u_opacity * totalWeight, 0.0, 1.0);
   fragColor = vec4(finalRgb * alpha, alpha);
 }
 `;
@@ -213,6 +187,162 @@ function toMapLibreMercatorX(lngDeg: number): number {
   return (lngDeg + 180) / 360;
 }
 
+function catmullRomClamped(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const raw =
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  const lo = Math.min(p1, p2);
+  const hi = Math.max(p1, p2);
+  return Math.max(lo, Math.min(hi, raw));
+}
+
+/**
+ * Performs a single CPU monotone-clamped bicubic upsample to 64x64 RGBA8 (16-bit packed scalar)
+ * once per grid update so GPU rendering stays ultra-fast with zero ringing artifacts.
+ */
+function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+} {
+  const { width: sw, height: sh, values, missProbabilityPct, metricId } = input;
+  const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
+  const span = Math.max(1e-6, maxVal - minVal);
+
+  const dw = 64;
+  const dh = 64;
+  const rgba = new Uint8Array(dw * dh * 4);
+
+  const sampleVal = (ix: number, iy: number): number => {
+    const cx = Math.max(0, Math.min(sw - 1, ix));
+    const cy = Math.max(0, Math.min(sh - 1, iy));
+    return values[cy * sw + cx]!;
+  };
+
+  const sampleMiss = (ix: number, iy: number): number => {
+    if (!missProbabilityPct) return 0;
+    const cx = Math.max(0, Math.min(sw - 1, ix));
+    const cy = Math.max(0, Math.min(sh - 1, iy));
+    const m = missProbabilityPct[cy * sw + cx] ?? 0;
+    return Number.isFinite(m) ? m : 0;
+  };
+
+  for (let py = 0; py < dh; py++) {
+    const v = py / (dh - 1);
+    const gy = v * (sh - 1);
+    const y0 = Math.floor(gy);
+    const fy = gy - y0;
+
+    for (let px = 0; px < dw; px++) {
+      const u = px / (dw - 1);
+      const gx = u * (sw - 1);
+      const x0 = Math.floor(gx);
+      const fx = gx - x0;
+
+      const c00 = sampleVal(x0, y0);
+      const c10 = sampleVal(x0 + 1, y0);
+      const c01 = sampleVal(x0, y0 + 1);
+      const c11 = sampleVal(x0 + 1, y0 + 1);
+      const o = (py * dw + px) * 4;
+
+      if (
+        !Number.isFinite(c00) ||
+        !Number.isFinite(c10) ||
+        !Number.isFinite(c01) ||
+        !Number.isFinite(c11)
+      ) {
+        const finite = [c00, c10, c01, c11].filter((n) => Number.isFinite(n));
+        if (finite.length === 0) {
+          rgba[o + 2] = 0;
+          continue;
+        }
+        const avg = finite.reduce((a, b) => a + b, 0) / finite.length;
+        const norm = Math.max(0, Math.min(1, (avg - minVal) / span));
+        const q16 = Math.round(norm * 65535);
+        rgba[o] = (q16 >> 8) & 0xff;
+        rgba[o + 1] = q16 & 0xff;
+        rgba[o + 2] = 255;
+        rgba[o + 3] = 0;
+        continue;
+      }
+
+      // Check surrounding stencil finiteness before monotone bicubic
+      const s00 = sampleVal(x0 - 1, y0 - 1);
+      const s10 = sampleVal(x0, y0 - 1);
+      const s20 = sampleVal(x0 + 1, y0 - 1);
+      const s30 = sampleVal(x0 + 2, y0 - 1);
+      const s01 = sampleVal(x0 - 1, y0);
+      const s31 = sampleVal(x0 + 2, y0);
+      const s02 = sampleVal(x0 - 1, y0 + 1);
+      const s32 = sampleVal(x0 + 2, y0 + 1);
+      const s03 = sampleVal(x0 - 1, y0 + 2);
+      const s13 = sampleVal(x0, y0 + 2);
+      const s23 = sampleVal(x0 + 1, y0 + 2);
+      const s33 = sampleVal(x0 + 2, y0 + 2);
+
+      let val: number;
+      if (
+        Number.isFinite(s00) &&
+        Number.isFinite(s30) &&
+        Number.isFinite(s03) &&
+        Number.isFinite(s33) &&
+        Number.isFinite(s10) &&
+        Number.isFinite(s20) &&
+        Number.isFinite(s01) &&
+        Number.isFinite(s31) &&
+        Number.isFinite(s02) &&
+        Number.isFinite(s32) &&
+        Number.isFinite(s13) &&
+        Number.isFinite(s23)
+      ) {
+        const r0 = catmullRomClamped(s00, s10, s20, s30, fx);
+        const r1 = catmullRomClamped(s01, c00, c10, s31, fx);
+        const r2 = catmullRomClamped(s02, c01, c11, s32, fx);
+        const r3 = catmullRomClamped(s03, s13, s23, s33, fx);
+        val = catmullRomClamped(r0, r1, r2, r3, fy);
+      } else {
+        val = (c00 * (1 - fx) + c10 * fx) * (1 - fy) + (c01 * (1 - fx) + c11 * fx) * fy;
+      }
+
+      const norm = Math.max(0, Math.min(1, (val - minVal) / span));
+      const q16 = Math.round(norm * 65535);
+      rgba[o] = (q16 >> 8) & 0xff;
+      rgba[o + 1] = q16 & 0xff;
+      rgba[o + 2] = 255;
+
+      const m00 = sampleMiss(x0, y0);
+      const m10 = sampleMiss(x0 + 1, y0);
+      const m01 = sampleMiss(x0, y0 + 1);
+      const m11 = sampleMiss(x0 + 1, y0 + 1);
+      const miss = (m00 * (1 - fx) + m10 * fx) * (1 - fy) + (m01 * (1 - fx) + m11 * fx) * fy;
+      rgba[o + 3] = Math.max(0, Math.min(255, Math.round((miss / 100) * 255)));
+    }
+  }
+
+  return { width: dw, height: dh, rgba };
+}
+
+interface CachedUniforms {
+  matrix?: WebGLUniformLocation | null;
+  planeMerc?: WebGLUniformLocation | null;
+  tileMerc?: WebGLUniformLocation | null;
+  globalTex: WebGLUniformLocation | null;
+  detailTex: WebGLUniformLocation | null;
+  lutTex: WebGLUniformLocation | null;
+  globalMerc: WebGLUniformLocation | null;
+  detailMerc: WebGLUniformLocation | null;
+  hasGlobal: WebGLUniformLocation | null;
+  hasDetail: WebGLUniformLocation | null;
+  opacity: WebGLUniformLocation | null;
+  showHatch: WebGLUniformLocation | null;
+  isCategorical: WebGLUniformLocation | null;
+}
+
 export class ScalarFieldLayer implements CustomLayerInterface {
   readonly id = 'tarsier-scalar-field';
   readonly type = 'custom' as const;
@@ -224,41 +354,90 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
   private flatProgram: WebGLProgram | null = null;
   private terrainProgram: WebGLProgram | null = null;
+  private flatUniforms: CachedUniforms | null = null;
+  private terrainUniforms: CachedUniforms | null = null;
   private flatVao: WebGLVertexArrayObject | null = null;
   private terrainVao: WebGLVertexArrayObject | null = null;
   private flatIndexCount = 0;
   private buffersToDelete: WebGLBuffer[] = [];
 
-  private dataTexture: WebGLTexture | null = null;
+  private globalTexture: WebGLTexture | null = null;
+  private detailTexture: WebGLTexture | null = null;
   private lutTexture: WebGLTexture | null = null;
 
-  private pendingOverlay: ThermalGridOverlayInput | null = null;
-  private dataDirty = false;
+  private pendingDetail: ThermalGridOverlayInput | null = null;
+  private pendingGlobal: ThermalGridOverlayInput | null = null;
+  private detailDirty = false;
+  private globalDirty = false;
   private lutDirty = false;
   private lastLutKey = '';
-  private mercBounds: [number, number, number, number] = [0, 1, 1, 0];
 
-  setOverlay(input: ThermalGridOverlayInput | null): void {
-    this.pendingOverlay = input;
-    this.dataDirty = true;
-    const lutKey = input
-      ? `${input.metricId}:${input.colorMode}:${input.colorblindSafe ? 'cb' : 'std'}`
+  private detailMerc: [number, number, number, number] = [0, 1, 1, 0];
+  private globalMerc: [number, number, number, number] = [0, 0.9, 1, 0.1];
+
+  setOverlay(
+    detail: ThermalGridOverlayInput | null,
+    globalBackdrop?: ThermalGridOverlayInput | null
+  ): void {
+    this.pendingDetail = detail;
+    this.detailDirty = true;
+    if (globalBackdrop !== undefined) {
+      this.pendingGlobal = globalBackdrop;
+      this.globalDirty = true;
+    }
+
+    const activeMetaSource = detail ?? this.pendingGlobal;
+    const lutKey = activeMetaSource
+      ? `${activeMetaSource.metricId}:${activeMetaSource.colorMode}:${activeMetaSource.colorblindSafe ? 'cb' : 'std'}`
       : '';
     if (lutKey !== this.lastLutKey) {
       this.lutDirty = true;
       this.lastLutKey = lutKey;
     }
-    if (input) {
-      const [west, south, east, north] = input.bounds;
-      this.mercBounds = [
+
+    if (detail) {
+      const [west, south, east, north] = detail.bounds;
+      this.detailMerc = [
         toMapLibreMercatorX(west),
         toMapLibreMercatorY(south),
         toMapLibreMercatorX(east),
         toMapLibreMercatorY(north),
       ];
     }
+    if (this.pendingGlobal) {
+      const [west, south, east, north] = this.pendingGlobal.bounds;
+      this.globalMerc = [
+        toMapLibreMercatorX(west),
+        toMapLibreMercatorY(south),
+        toMapLibreMercatorX(east),
+        toMapLibreMercatorY(north),
+      ];
+    }
+
     this.terrainTileRevision++;
     this.map?.triggerRepaint();
+  }
+
+  private cacheUniforms(
+    gl: WebGL2RenderingContext,
+    prog: WebGLProgram,
+    isFlat: boolean
+  ): CachedUniforms {
+    return {
+      matrix: isFlat ? gl.getUniformLocation(prog, 'u_matrix') : null,
+      planeMerc: isFlat ? gl.getUniformLocation(prog, 'u_plane_merc') : null,
+      tileMerc: !isFlat ? gl.getUniformLocation(prog, 'u_tile_merc') : null,
+      globalTex: gl.getUniformLocation(prog, 'u_global_tex'),
+      detailTex: gl.getUniformLocation(prog, 'u_detail_tex'),
+      lutTex: gl.getUniformLocation(prog, 'u_lut_tex'),
+      globalMerc: gl.getUniformLocation(prog, 'u_global_merc'),
+      detailMerc: gl.getUniformLocation(prog, 'u_detail_merc'),
+      hasGlobal: gl.getUniformLocation(prog, 'u_has_global'),
+      hasDetail: gl.getUniformLocation(prog, 'u_has_detail'),
+      opacity: gl.getUniformLocation(prog, 'u_opacity'),
+      showHatch: gl.getUniformLocation(prog, 'u_show_hatch'),
+      isCategorical: gl.getUniformLocation(prog, 'u_is_categorical'),
+    };
   }
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
@@ -271,6 +450,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     try {
       this.flatProgram = linkProgram(gl, VERTEX_SHADER_FLAT, FRAGMENT_SHADER);
       this.terrainProgram = linkProgram(gl, VERTEX_SHADER_TERRAIN, FRAGMENT_SHADER);
+      this.flatUniforms = this.cacheUniforms(gl, this.flatProgram, true);
+      this.terrainUniforms = this.cacheUniforms(gl, this.terrainProgram, false);
     } catch (err) {
       console.error('[Tarsier] ScalarFieldLayer shader init failed:', err);
       this.flatProgram = null;
@@ -278,8 +459,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       return;
     }
 
-    // Build 48x48 subdivided UV grid for distortion-free flat & wide-zoom rendering
-    const segs = 48;
+    // Lightweight 12x12 subdivided mesh covering 3 world copies across antimeridian
+    const segs = 12;
     const verts = new Float32Array((segs + 1) * (segs + 1) * 2);
     let vp = 0;
     for (let y = 0; y <= segs; y++) {
@@ -324,7 +505,6 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     gl.enableVertexAttribArray(flatAttrLoc);
     gl.vertexAttribPointer(flatAttrLoc, 2, gl.FLOAT, false, 0, 0);
 
-    // Simple quad for terrain tile pass
     const quadVerts = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
     const quadBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -339,25 +519,25 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
     this.buffersToDelete = [uvBuf, idxBuf, quadBuf];
 
-    // Textures
-    this.dataTexture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.dataTexture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const makeLinearTex = (wrapS: number = gl.CLAMP_TO_EDGE) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
 
-    this.lutTexture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.lutTexture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this.globalTexture = makeLinearTex(gl.REPEAT);
+    this.detailTexture = makeLinearTex();
+    this.lutTexture = makeLinearTex();
 
     gl.bindVertexArray(prevVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, prevBuf);
-    this.dataDirty = Boolean(this.pendingOverlay);
-    this.lutDirty = Boolean(this.pendingOverlay);
+    this.detailDirty = Boolean(this.pendingDetail);
+    this.globalDirty = Boolean(this.pendingGlobal);
+    this.lutDirty = Boolean(this.pendingDetail || this.pendingGlobal);
   }
 
   onRemove(_map: MapLibreMap, gl: WebGL2RenderingContext): void {
@@ -365,15 +545,19 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     if (this.terrainProgram) gl.deleteProgram(this.terrainProgram);
     if (this.flatVao) gl.deleteVertexArray(this.flatVao);
     if (this.terrainVao) gl.deleteVertexArray(this.terrainVao);
-    if (this.dataTexture) gl.deleteTexture(this.dataTexture);
+    if (this.globalTexture) gl.deleteTexture(this.globalTexture);
+    if (this.detailTexture) gl.deleteTexture(this.detailTexture);
     if (this.lutTexture) gl.deleteTexture(this.lutTexture);
     for (const buf of this.buffersToDelete) gl.deleteBuffer(buf);
 
     this.flatProgram = null;
     this.terrainProgram = null;
+    this.flatUniforms = null;
+    this.terrainUniforms = null;
     this.flatVao = null;
     this.terrainVao = null;
-    this.dataTexture = null;
+    this.globalTexture = null;
+    this.detailTexture = null;
     this.lutTexture = null;
     this.buffersToDelete = [];
     this.gl = null;
@@ -381,47 +565,54 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   }
 
   private syncTextures(gl: WebGL2RenderingContext): void {
-    const input = this.pendingOverlay;
-    if (!input || !this.dataTexture || !this.lutTexture) return;
+    if (!this.globalTexture || !this.detailTexture || !this.lutTexture) return;
 
-    if (this.dataDirty) {
-      const { width, height, values, missProbabilityPct, metricId } = input;
-      const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
-      const span = Math.max(1e-6, maxVal - minVal);
-      const rgba = new Uint8Array(width * height * 4);
-
-      for (let i = 0; i < width * height; i++) {
-        const val = values[i]!;
-        const o = i * 4;
-        if (!Number.isFinite(val)) {
-          rgba[o] = 0;
-          rgba[o + 1] = 0;
-          rgba[o + 2] = 0;
-          rgba[o + 3] = 0;
-          continue;
-        }
-        const norm = Math.max(0, Math.min(1, (val - minVal) / span));
-        const q16 = Math.round(norm * 65535);
-        rgba[o] = (q16 >> 8) & 0xff;
-        rgba[o + 1] = q16 & 0xff;
-        rgba[o + 2] = 255; // valid mask
-        const miss = missProbabilityPct ? missProbabilityPct[i] ?? 0 : 0;
-        rgba[o + 3] = Math.max(0, Math.min(255, Math.round((miss / 100) * 255)));
-      }
-
+    if (this.globalDirty && this.pendingGlobal) {
+      const packed = packUpsampledGridToRGBA8(this.pendingGlobal);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.dataTexture);
+      gl.bindTexture(gl.TEXTURE_2D, this.globalTexture);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-      this.dataDirty = false;
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        packed.width,
+        packed.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        packed.rgba
+      );
+      this.globalDirty = false;
     }
 
-    if (this.lutDirty) {
-      const lut = buildColormapLUT(input.metricId, input.colorMode, input.colorblindSafe);
+    if (this.detailDirty && this.pendingDetail) {
+      const packed = packUpsampledGridToRGBA8(this.pendingDetail);
       gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.detailTexture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        packed.width,
+        packed.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        packed.rgba
+      );
+      this.detailDirty = false;
+    }
+
+    const active = this.pendingDetail ?? this.pendingGlobal;
+    if (this.lutDirty && active) {
+      const lut = buildColormapLUT(active.metricId, active.colorMode, active.colorblindSafe);
+      gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, this.lutTexture);
-      const filter = input.colorMode === 'categorical' ? gl.NEAREST : gl.LINEAR;
+      const filter = active.colorMode === 'categorical' ? gl.NEAREST : gl.LINEAR;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
@@ -431,28 +622,35 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     }
   }
 
-  private bindSharedUniforms(gl: WebGL2RenderingContext, program: WebGLProgram): void {
-    const input = this.pendingOverlay!;
+  private bindSharedUniforms(gl: WebGL2RenderingContext, u: CachedUniforms): void {
+    const active = this.pendingDetail ?? this.pendingGlobal;
+    if (!active) return;
+
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.dataTexture);
-    gl.uniform1i(gl.getUniformLocation(program, 'u_data_tex'), 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.globalTexture);
+    gl.uniform1i(u.globalTex, 0);
 
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.lutTexture);
-    gl.uniform1i(gl.getUniformLocation(program, 'u_lut_tex'), 1);
+    gl.bindTexture(gl.TEXTURE_2D, this.detailTexture);
+    gl.uniform1i(u.detailTex, 1);
 
-    gl.uniform4fv(gl.getUniformLocation(program, 'u_merc_bounds'), this.mercBounds);
-    gl.uniform2f(gl.getUniformLocation(program, 'u_grid_size'), input.width, input.height);
-    gl.uniform1f(gl.getUniformLocation(program, 'u_opacity'), input.opacity);
-    gl.uniform1f(gl.getUniformLocation(program, 'u_show_hatch'), input.showUncertaintyHatch ? 1 : 0);
-    gl.uniform1f(
-      gl.getUniformLocation(program, 'u_is_categorical'),
-      input.colorMode === 'categorical' ? 1 : 0
-    );
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.lutTexture);
+    gl.uniform1i(u.lutTex, 2);
+
+    gl.uniform4fv(u.globalMerc, this.globalMerc);
+    gl.uniform4fv(u.detailMerc, this.detailMerc);
+    gl.uniform1f(u.hasGlobal, this.pendingGlobal ? 1 : 0);
+    gl.uniform1f(u.hasDetail, this.pendingDetail ? 1 : 0);
+    gl.uniform1f(u.opacity, active.opacity);
+    gl.uniform1f(u.showHatch, active.showUncertaintyHatch ? 1 : 0);
+    gl.uniform1f(u.isCategorical, active.colorMode === 'categorical' ? 1 : 0);
   }
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
-    if (!this.pendingOverlay || !this.flatProgram || !this.flatVao) return;
+    if ((!this.pendingDetail && !this.pendingGlobal) || !this.flatProgram || !this.flatVao || !this.flatUniforms) {
+      return;
+    }
     if (gl.isContextLost()) return;
     try {
       this.syncTextures(gl);
@@ -468,8 +666,14 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       gl.useProgram(this.flatProgram);
       const rawMatrix = options.defaultProjectionData?.mainMatrix ?? options.modelViewProjectionMatrix;
       const matrix = rawMatrix instanceof Float32Array ? rawMatrix : new Float32Array(rawMatrix);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.flatProgram, 'u_matrix'), false, matrix);
-      this.bindSharedUniforms(gl, this.flatProgram);
+      gl.uniformMatrix4fv(this.flatUniforms.matrix ?? null, false, matrix);
+
+      // Span 3 continuous world copies horizontally and ±82° vertically when global backdrop is active
+      const planeBounds: [number, number, number, number] = this.pendingGlobal
+        ? [-1.0, toMapLibreMercatorY(-82), 2.0, toMapLibreMercatorY(82)]
+        : this.detailMerc;
+      gl.uniform4fv(this.flatUniforms.planeMerc ?? null, planeBounds);
+      this.bindSharedUniforms(gl, this.flatUniforms);
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -487,7 +691,14 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   }
 
   renderToTerrainTile(gl: WebGL2RenderingContext, options: CustomTerrainRenderInput): void {
-    if (!this.pendingOverlay || !this.terrainProgram || !this.terrainVao) return;
+    if (
+      (!this.pendingDetail && !this.pendingGlobal) ||
+      !this.terrainProgram ||
+      !this.terrainVao ||
+      !this.terrainUniforms
+    ) {
+      return;
+    }
     if (gl.isContextLost()) return;
     try {
       this.syncTextures(gl);
@@ -499,10 +710,11 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       const tileNorth = y / n;
       const tileSouth = (y + 1) / n;
 
-      // Quick AABB overlap check in Mercator space
-      const [mW, mS, mE, mN] = this.mercBounds;
-      if (tileEast < mW || tileWest > mE || tileSouth < mN || tileNorth > mS) {
-        return;
+      if (!this.pendingGlobal) {
+        const [mW, mS, mE, mN] = this.detailMerc;
+        if (tileEast < mW || tileWest > mE || tileSouth < mN || tileNorth > mS) {
+          return;
+        }
       }
 
       const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
@@ -515,13 +727,13 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
       gl.useProgram(this.terrainProgram);
       gl.uniform4f(
-        gl.getUniformLocation(this.terrainProgram, 'u_tile_merc'),
+        this.terrainUniforms.tileMerc ?? null,
         tileWest,
         tileSouth,
         tileEast,
         tileNorth
       );
-      this.bindSharedUniforms(gl, this.terrainProgram);
+      this.bindSharedUniforms(gl, this.terrainUniforms);
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

@@ -8,6 +8,7 @@ export const HoverTooltip: React.FC = () => {
   const activeMetric = useMapStore((s) => s.activeMetric);
   const tempUnit = useMapStore((s) => s.tempUnit);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
+  const viewportZoom = useMapStore((s) => s.viewportZoom);
 
   if (!hover) return null;
 
@@ -19,8 +20,8 @@ export const HoverTooltip: React.FC = () => {
   return (
     <div
       id="hc-hover-tooltip"
-      className="hc-panel-elevated pointer-events-none fixed z-30 rounded-xl px-2.5 py-1.5 text-xs"
-      style={{ left: x, top: y }}
+      className="hc-tooltip-fast pointer-events-none fixed top-0 left-0 z-30 rounded-xl px-2.5 py-1.5 text-xs"
+      style={{ transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)` }}
     >
       <div className="flex items-center gap-2">
         <span
@@ -34,11 +35,13 @@ export const HoverTooltip: React.FC = () => {
       </div>
       <div className="mt-0.5 flex items-center gap-2 text-[10px] opacity-75">
         <span>{activeMetric === 'utci' ? utciCat.shortLabel : `UTCI ${utciCat.shortLabel}`}</span>
-        {uhiEnabled && Math.abs(hover.uhiDeltaC) >= 0.1 && (
-          <span className="font-mono-num">
-            • UHI {formatTemp(hover.uhiDeltaC, tempUnit, 1, true)}
-          </span>
-        )}
+        {uhiEnabled &&
+          (viewportZoom >= 11.5 || activeMetric === 'uhi_delta') &&
+          Math.abs(hover.uhiDeltaC) >= 0.1 && (
+            <span className="font-mono-num">
+              • UHI {formatTemp(hover.uhiDeltaC, tempUnit, 1, true)}
+            </span>
+          )}
         <span className="font-mono-num">• {hover.missProbabilityPct}% err</span>
       </div>
     </div>

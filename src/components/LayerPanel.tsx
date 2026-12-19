@@ -26,6 +26,8 @@ export const LayerPanel: React.FC = () => {
   const setShowContours = useMapStore((s) => s.setShowContours);
   const showUncertaintyHatch = useMapStore((s) => s.showUncertaintyHatch);
   const setShowUncertaintyHatch = useMapStore((s) => s.setShowUncertaintyHatch);
+  const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
+  const setShowNaturalFeatures = useMapStore((s) => s.setShowNaturalFeatures);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const setUhiEnabled = useMapStore((s) => s.setUhiEnabled);
   const exposureMode = useMapStore((s) => s.exposureMode);
@@ -184,7 +186,21 @@ export const LayerPanel: React.FC = () => {
         <div className="space-y-1.5 text-xs">
           <label className="flex cursor-pointer items-center justify-between">
             <span className="flex items-center gap-1.5 opacity-85">
-              <TreeDeciduous className="h-3.5 w-3.5 opacity-65" />
+              <TreeDeciduous className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              Parks, Water & Nature
+            </span>
+            <input
+              id="hc-nature-toggle"
+              type="checkbox"
+              checked={showNaturalFeatures}
+              onChange={(e) => setShowNaturalFeatures(e.target.checked)}
+              className="h-3.5 w-3.5 accent-emerald-600"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="flex items-center gap-1.5 opacity-85">
+              <SlidersHorizontal className="h-3.5 w-3.5 opacity-65" />
               Isoline Contours
             </span>
             <input
