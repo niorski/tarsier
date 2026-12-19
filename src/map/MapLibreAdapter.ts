@@ -699,9 +699,36 @@ export class MapLibreAdapter implements BasemapAdapter {
     return labelLayer?.id;
   }
 
+  private hideRoadNumberShields(map: MapLibreMap): void {
+    const layers = map.getStyle()?.layers ?? [];
+    for (const layer of layers) {
+      if (layer.type !== 'symbol') continue;
+      const sourceLayer =
+        (layer as unknown as { 'source-layer'?: string })['source-layer'] ?? '';
+      const layout =
+        (layer as unknown as { layout?: Record<string, unknown> }).layout;
+      const textField = JSON.stringify(layout?.['text-field'] ?? '');
+      const iconImage = JSON.stringify(layout?.['icon-image'] ?? '');
+      const isIdMatch = /shield|road[-_]?ref|highway[-_]?ref|route[-_]?num/i.test(layer.id);
+      const isRoadRefLayer =
+        (sourceLayer === 'transportation_name' || sourceLayer === 'roads') &&
+        (textField.includes('"ref"') || /road_|shield|highway/i.test(iconImage));
+
+      if (isIdMatch || isRoadRefLayer) {
+        try {
+          map.setLayoutProperty(layer.id, 'visibility', 'none');
+        } catch {
+          // Ignore if layer was removed during style transition
+        }
+      }
+    }
+  }
+
   private installThermalAnd3DLayers(): void {
     const map = this.map;
     if (!map) return;
+
+    this.hideRoadNumberShields(map);
 
     const firstLabelLayerId = this.getFirstLabelLayerId(map);
     const dark = isDarkMapTheme(this.currentTheme);
