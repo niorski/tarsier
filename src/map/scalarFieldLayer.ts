@@ -68,6 +68,7 @@ void main() {
   float totalWeight = 0.0;
   float scalarVal = 0.0;
   float missProb = 0.0;
+  float validity = 1.0; // blue channel: ~0.5 = flagged (outside valid domain / next to missing data)
 
   // 1. Sample seamless global thermal backdrop (hardware REPEAT wraps smoothly across antimeridian)
   if (u_has_global > 0.5) {
@@ -79,6 +80,7 @@ void main() {
       if (gSample.y > 0.25) {
         scalarVal = gSample.x;
         missProb = gSample.z;
+        validity = gSample.y;
         totalWeight = polarWeight;
       }
     }
@@ -107,9 +109,11 @@ void main() {
         if (totalWeight > 0.5) {
           scalarVal = mix(scalarVal, dSample.x, feather);
           missProb = mix(missProb, dSample.z, feather);
+          validity = mix(validity, dSample.y, feather);
         } else {
           scalarVal = dSample.x;
           missProb = dSample.z;
+          validity = dSample.y;
           totalWeight = feather;
         }
       }
@@ -133,6 +137,15 @@ void main() {
     float diag = fract((gl_FragCoord.x + gl_FragCoord.y) / 11.0);
     float lineMask = 1.0 - smoothstep(0.0, 0.22, abs(diag - 0.5));
     finalRgb = mix(finalRgb, vec3(0.98, 0.99, 1.0), lineMask * strength * 0.28);
+  }
+
+  // Validity hatch (always on): cross-hatched grey where the value is outside the formula's
+  // valid domain or interpolated next to missing data
+  if (validity < 0.75) {
+    float d1 = fract((gl_FragCoord.x + gl_FragCoord.y) / 7.0);
+    float d2 = fract((gl_FragCoord.x - gl_FragCoord.y) / 7.0);
+    float cross = max(1.0 - smoothstep(0.0, 0.16, abs(d1 - 0.5)), 1.0 - smoothstep(0.0, 0.16, abs(d2 - 0.5)));
+    finalRgb = mix(finalRgb, vec3(0.42, 0.45, 0.5), cross * 0.6);
   }
 
   float alpha = clamp(color.a * u_opacity * totalWeight, 0.0, 1.0);
@@ -205,12 +218,16 @@ function catmullRomClamped(p0: number, p1: number, p2: number, p3: number, t: nu
  * Performs a single CPU monotone-clamped bicubic upsample to 64x64 RGBA8 (16-bit packed scalar)
  * once per grid update so GPU rendering stays ultra-fast with zero ringing artifacts.
  */
+/** Blue-channel validity codes: 0 = no data (discarded), 128 = flagged (hatched), 255 = valid */
+const TEX_VALID = 255;
+const TEX_FLAGGED = 128;
+
 function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
   width: number;
   height: number;
   rgba: Uint8Array;
 } {
-  const { width: sw, height: sh, values, missProbabilityPct, metricId } = input;
+  const { width: sw, height: sh, values, missProbabilityPct, flagged, metricId } = input;
   const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
   const span = Math.max(1e-6, maxVal - minVal);
 
@@ -224,6 +241,13 @@ function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
     return values[cy * sw + cx]!;
   };
 
+  const sampleFlag = (ix: number, iy: number): number => {
+    if (!flagged) return 0;
+    const cx = Math.max(0, Math.min(sw - 1, ix));
+    const cy = Math.max(0, Math.min(sh - 1, iy));
+    return flagged[cy * sw + cx] ? 1 : 0;
+  };
+
   const sampleMiss = (ix: number, iy: number): number => {
     if (!missProbabilityPct) return 0;
     const cx = Math.max(0, Math.min(sw - 1, ix));
@@ -233,13 +257,14 @@ function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
   };
 
   for (let py = 0; py < dh; py++) {
-    const v = py / (dh - 1);
+    // Texel centres: texel py covers [py, py+1]/dh of the grid span, sampled at its centre
+    const v = (py + 0.5) / dh;
     const gy = v * (sh - 1);
     const y0 = Math.floor(gy);
     const fy = gy - y0;
 
     for (let px = 0; px < dw; px++) {
-      const u = px / (dw - 1);
+      const u = (px + 0.5) / dw;
       const gx = u * (sw - 1);
       const x0 = Math.floor(gx);
       const fx = gx - x0;
@@ -266,7 +291,8 @@ function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
         const q16 = Math.round(norm * 65535);
         rgba[o] = (q16 >> 8) & 0xff;
         rgba[o + 1] = q16 & 0xff;
-        rgba[o + 2] = 255;
+        // Next to missing data: draw, but flagged (hatched) so the gap isn't hidden
+        rgba[o + 2] = TEX_FLAGGED;
         rgba[o + 3] = 0;
         continue;
       }
@@ -313,7 +339,10 @@ function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
       const q16 = Math.round(norm * 65535);
       rgba[o] = (q16 >> 8) & 0xff;
       rgba[o + 1] = q16 & 0xff;
-      rgba[o + 2] = 255;
+      const flagFrac =
+        (sampleFlag(x0, y0) * (1 - fx) + sampleFlag(x0 + 1, y0) * fx) * (1 - fy) +
+        (sampleFlag(x0, y0 + 1) * (1 - fx) + sampleFlag(x0 + 1, y0 + 1) * fx) * fy;
+      rgba[o + 2] = flagFrac >= 0.5 ? TEX_FLAGGED : TEX_VALID;
 
       const m00 = sampleMiss(x0, y0);
       const m10 = sampleMiss(x0 + 1, y0);

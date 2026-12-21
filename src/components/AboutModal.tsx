@@ -150,7 +150,9 @@ export const AboutModal: React.FC = () => {
               No forecast is 100% certain, and the further ahead we look, the harder weather is to
               pin down. The <strong>% likely off</strong> badge shows the estimated chance that the
               real feels-like temperature turns out to be more than <strong>2 °C (about 3.6 °F)</strong>{' '}
-              higher or lower than what is shown on screen.
+              higher or lower than what is shown on screen. It is a <strong>rough estimate</strong>{' '}
+              built from forecast spread and lead time; it has not been checked against weather-station
+              observations, so treat it as a guide, not a precise probability.
             </p>
             <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
               <div className="rounded-lg bg-emerald-500/12 px-2 py-1.5">
@@ -159,7 +161,7 @@ export const AboutModal: React.FC = () => {
               </div>
               <div className="rounded-lg bg-amber-500/14 px-2 py-1.5">
                 <div className="font-bold text-amber-800 dark:text-amber-300">7–14 Days</div>
-                <div className="opacity-75">Checked with 31 weather runs</div>
+                <div className="opacity-75">Checked with 51 weather runs</div>
               </div>
               <div className="rounded-lg bg-rose-500/14 px-2 py-1.5">
                 <div className="font-bold text-rose-800 dark:text-rose-300">2035 &amp; 2050</div>
@@ -201,28 +203,29 @@ export const AboutModal: React.FC = () => {
                   </a>
                 </div>
                 <p className="mt-0.5 opacity-80">
-                  Combines official meteorological forecasts including <strong>ECMWF IFS (~9 km)</strong>,{' '}
-                  <strong>NOAA GFS</strong>, and <strong>DWD ICON</strong>, plus{' '}
-                  <strong>Copernicus 90 m DEM</strong> elevation data. Sea/coast points use nearest
-                  grid sampling so bays and oceans reflect cooler marine air accurately.
+                  Forecasts come from the <strong>ECMWF IFS</strong> global model (~9 km grid), requested
+                  explicitly so the source shown is the model actually used. On coasts, Open-Meteo picks
+                  a nearby <strong>land</strong> grid cell at similar elevation (using{' '}
+                  <strong>Copernicus 90 m DEM</strong> data), so bays and open sea don&rsquo;t dampen
+                  afternoon heat on land.
                 </p>
               </li>
 
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Forecast Uncertainty (31-Member Ensemble)</span>
+                  <span>Forecast Uncertainty (51-Member Ensemble)</span>
                   <a
                     href="https://open-meteo.com/en/docs/ensemble-api"
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
                   >
-                    NOAA GEFS via Open-Meteo <ExternalLink className="h-3 w-3" />
+                    ECMWF ENS via Open-Meteo <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
                 <p className="mt-0.5 opacity-80">
-                  Compares 31 slightly different versions of the same forecast to measure real-world
-                  agreement or disagreement over the next 2 weeks.
+                  Compares 51 slightly different runs of the same ECMWF model as the main forecast to
+                  measure how much they agree over the next 2 weeks.
                 </p>
               </li>
 

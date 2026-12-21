@@ -15,6 +15,7 @@ import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
 import { computeGoingOutAdvice, computeLivabilityProfile } from '../thermal/advisory';
 import { METRIC_METADATA } from '../thermal/constants';
 import { computeAuxiliaryIndices } from '../thermal/indices';
+import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
 import {
   generateIsolineContours,
   interpolateBilinearMercator,
@@ -327,6 +328,7 @@ export function useThermalController(
         height: g.height,
         values: g.metrics[state.activeMetric].subarray(start, end),
         missProbabilityPct: g.missProbabilityPct.subarray(start, end),
+        flagged: state.activeMetric === 'utci' ? g.utciFlagged.subarray(start, end) : null,
         metricId: state.activeMetric,
         colorMode: state.colorMode,
         colorblindSafe: state.colorblindSafe,
@@ -713,9 +715,9 @@ export function useThermalController(
       const timeline: HourlyThermalPoint[] = [];
       let uhiNow = computeUrbanHeatIsland({
         morphology: { ...morphology, svf: svfCombined },
-        taC: taArr[curHourIdx] ?? 25,
-        v10Ms: v10Arr[curHourIdx] ?? 2,
-        cloudCoverPct: cldArr[curHourIdx] ?? 20,
+        taC: taArr[curHourIdx] ?? NaN,
+        v10Ms: v10Arr[curHourIdx] ?? NaN,
+        cloudCoverPct: cldArr[curHourIdx] ?? NaN,
         ghiWm2: ghiArr[curHourIdx] ?? 0,
         solarAltitudeDeg: solarNow.altitudeDeg,
         localSolarHour: 12,
@@ -726,13 +728,13 @@ export function useThermalController(
 
       for (let h = 0; h < timestamps.length; h++) {
         const utcMs = timestamps[h]!;
-        const taBase = taArr[h] ?? 25;
-        const rh = rhArr[h] ?? 60;
-        const v10 = v10Arr[h] ?? 2;
+        const taBase = taArr[h] ?? NaN;
+        const rh = rhArr[h] ?? NaN;
+        const v10 = v10Arr[h] ?? NaN;
         const ghi = ghiArr[h] ?? 0;
         const dni = dniArr[h] ?? 0;
         const dhi = dhiArr[h] ?? 0;
-        const cld = cldArr[h] ?? 20;
+        const cld = cldArr[h] ?? NaN;
 
         const solar = getSolarPosition(lngLat[1], lngLat[0], utcMs);
         const utcDate = new Date(utcMs);
@@ -754,6 +756,8 @@ export function useThermalController(
 
         const uhiAir = state.uhiEnabled ? uhi.totalAirDeltaC : 0;
         const taEff = taBase + uhiAir;
+        // Hold vapour pressure constant under UHI warming (RH drops as the air warms)
+        const rhEff = rhAtConstantVaporPressure(taBase, rh, taEff);
         const svfEff = state.uhiEnabled ? pointSvf : 1.0;
         const albedo = state.uhiEnabled ? uhi.groundAlbedo : 0.2;
         const gHeat = state.uhiEnabled ? uhi.groundHeatingCoeff : 0.015;
@@ -763,7 +767,7 @@ export function useThermalController(
         if (isClimate) {
           const sunProj = projectClimateHorizon({
             taC: taEff,
-            rhPct: rh,
+            rhPct: rhEff,
             v10Ms: v10,
             ghiWm2: ghi,
             dniWm2: dni,
@@ -782,7 +786,7 @@ export function useThermalController(
           });
           const shadeProj = projectClimateHorizon({
             taC: taEff,
-            rhPct: rh,
+            rhPct: rhEff,
             v10Ms: v10,
             ghiWm2: ghi,
             dniWm2: dni,
@@ -825,6 +829,7 @@ export function useThermalController(
         } else {
           const tmrtSun = computeSolarMRT({
             taC: taEff,
+            rhPct: rhEff,
             ghiWm2: ghi,
             dniWm2: dni,
             dhiWm2: dhi,
@@ -837,6 +842,7 @@ export function useThermalController(
           });
           const tmrtShade = computeSolarMRT({
             taC: taEff,
+            rhPct: rhEff,
             ghiWm2: ghi,
             dniWm2: dni,
             dhiWm2: dhi,
@@ -848,9 +854,9 @@ export function useThermalController(
             groundHeatingCoeff: gHeat,
           });
 
-          const utciSun = computeUTCI(taEff, tmrtSun, v10, rh);
-          const utciShade = computeUTCI(taEff, tmrtShade, v10, rh);
-          const aux = computeAuxiliaryIndices(taEff, rh, tmrtSun, v10);
+          const utciSun = computeUTCI(taEff, tmrtSun, v10, rhEff);
+          const utciShade = computeUTCI(taEff, tmrtShade, v10, rhEff);
+          const aux = computeAuxiliaryIndices(taEff, rhEff, tmrtSun, v10);
           const leadH = Math.max(0, (utcMs - state.referenceNowUtcMs) / 3_600_000);
           const unc = computeForecastUncertainty({
             utciC: utciSun.utciC,
@@ -867,7 +873,7 @@ export function useThermalController(
             isoUtc: isoList[h] ?? '',
             taC: taBase,
             taUhiC: taEff,
-            rhPct: rh,
+            rhPct: rhEff,
             v10Ms: v10,
             ghiWm2: ghi,
             dniWm2: dni,

@@ -115,7 +115,7 @@ export function exportMapSnapshotPNG(
 
       ctx.fillStyle = '#CBD5E1';
       ctx.font = '400 11px Inter, sans-serif';
-      ctx.fillText(`${meta.subtitle}  •  ${meta.uncertaintyPct}% likely off (>±2°C)`, x + 14, y + 42);
+      ctx.fillText(`${meta.subtitle}  •  ~${meta.uncertaintyPct}% likely off (>±2°C, rough estimate)`, x + 14, y + 42);
 
       // Colorbar rendered directly from active 256-entry LUT
       const barW = cardW - 28;

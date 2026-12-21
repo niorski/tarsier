@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
-import { classifyUTCI } from '../thermal/constants';
+import { describeUTCI } from '../thermal/constants';
 import type { ActivityRating, HourlyThermalPoint } from '../thermal/types';
 import { convertTempFromC, formatTemp, formatWind } from '../utils/format';
 
@@ -40,28 +40,32 @@ const UncertaintyFanSparkline: React.FC<{
   let minT = Infinity;
   let maxT = -Infinity;
   for (const p of sample) {
-    minT = Math.min(minT, p.uncertainty.p10C);
-    maxT = Math.max(maxT, p.uncertainty.p90C);
+    // Hours with missing inputs (NaN) are skipped rather than poisoning the scale
+    if (Number.isFinite(p.uncertainty.p10C)) minT = Math.min(minT, p.uncertainty.p10C);
+    if (Number.isFinite(p.uncertainty.p90C)) maxT = Math.max(maxT, p.uncertainty.p90C);
   }
+  if (!Number.isFinite(minT) || !Number.isFinite(maxT)) return null;
   const span = Math.max(6, maxT - minT);
 
   const toX = (i: number) => padX + (i / (sample.length - 1)) * (w - padX * 2);
   const toY = (c: number) => h - padY - ((c - minT) / span) * (h - padY * 2);
 
-  const p50Points = sample.map((p, i) => `${toX(i).toFixed(1)},${toY(p.utciC).toFixed(1)}`);
-  const upper = sample.map((p, i) => `${toX(i).toFixed(1)},${toY(p.uncertainty.p90C).toFixed(1)}`);
-  const lower = [...sample]
+  const finiteIdx = sample
+    .map((p, i) => (Number.isFinite(p.utciC) && Number.isFinite(p.uncertainty.p10C) ? i : -1))
+    .filter((i) => i >= 0);
+  const p50Points = finiteIdx.map((i) => `${toX(i).toFixed(1)},${toY(sample[i]!.utciC).toFixed(1)}`);
+  const upper = finiteIdx.map(
+    (i) => `${toX(i).toFixed(1)},${toY(sample[i]!.uncertainty.p90C).toFixed(1)}`
+  );
+  const lower = [...finiteIdx]
     .reverse()
-    .map(
-      (p, i) =>
-        `${toX(sample.length - 1 - i).toFixed(1)},${toY(p.uncertainty.p10C).toFixed(1)}`
-    );
+    .map((i) => `${toX(i).toFixed(1)},${toY(sample[i]!.uncertainty.p10C).toFixed(1)}`);
   const fanPolygon = [...upper, ...lower].join(' ');
 
   const clampedActive = Math.min(sample.length - 1, Math.max(0, activeIdx));
   const activePoint = sample[clampedActive]!;
   const ax = toX(clampedActive);
-  const ay = toY(activePoint.utciC);
+  const ay = Number.isFinite(activePoint.utciC) ? toY(activePoint.utciC) : h / 2;
 
   return (
     <div className="hc-subtle-box rounded-xl p-2.5">
@@ -130,7 +134,7 @@ export const InspectorCard: React.FC = () => {
   const pt = inspected.timeline[safeIdx] ?? inspected.timeline[0];
   if (!pt) return null;
 
-  const utciCat = classifyUTCI(pt.utciC);
+  const utciCat = describeUTCI(pt.utciC);
   const sunShadeDelta = pt.utciC - pt.utciShadeC;
 
   return (
@@ -192,7 +196,7 @@ export const InspectorCard: React.FC = () => {
               <div>
                 <div className="text-xs font-bold">{utciCat.label}</div>
                 <div className="font-mono-num text-[10px] opacity-70">
-                  {pt.uncertainty.missProbabilityPct}% likely off (&gt;±2°C) •{' '}
+                  ~{pt.uncertainty.missProbabilityPct}% likely off (&gt;±2°C, rough estimate) •{' '}
                   {Math.round(convertTempFromC(pt.uncertainty.p10C, tempUnit))}..
                   {Math.round(convertTempFromC(pt.uncertainty.p90C, tempUnit))}°{tempUnit}
                 </div>

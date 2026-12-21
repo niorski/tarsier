@@ -108,10 +108,10 @@ export const TimeScrubber: React.FC = () => {
             className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${missBadgeClass(
               viewportMeanMissPct
             )}`}
-            title="Probability the actual UTCI differs by more than ±2.0 °C from this projection"
+            title="Rough estimate (not checked against observations) of the chance the actual UTCI differs by more than ±2.0 °C from this projection"
           >
             {viewportMeanMissPct >= 45 && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-            <span className="font-mono-num">{viewportMeanMissPct}% likely off</span>
+            <span className="font-mono-num">~{viewportMeanMissPct}% likely off</span>
             <HelpCircle className="h-3 w-3 opacity-70" />
           </button>
         </div>
@@ -143,7 +143,7 @@ export const TimeScrubber: React.FC = () => {
                       ? `CMIP6 HighResMIP ${horizon} (${climateScenario.toUpperCase()})`
                       : `IPCC AR6 ${horizon} (${climateScenario.toUpperCase()})`
                     : usedEnsemble
-                    ? '31-Member GFS Ensemble'
+                    ? '51-Member ECMWF Ensemble'
                     : 'Skill-Decay + Cloud Model'}
                 </span>
               </div>

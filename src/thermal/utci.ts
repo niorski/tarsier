@@ -254,16 +254,51 @@ function utciPolynomial(ta: number, v: number, dtm: number, pa: number): number 
  * Computes Universal Thermal Climate Index (UTCI, °C) with strict operational clamping
  * to the Bröde et al. (2012) fitted domain and returns explicit validity flags.
  */
+/**
+ * True when an input had to be clamped into the Bröde (2012) fitted domain, so the value is
+ * an extrapolation the polynomial was not fitted for. Calm-wind clamping (< 0.5 m/s → 0.5)
+ * is the standard UTCI convention and is not counted.
+ */
+export function isOutsideUtciDomain(flags: UTCIValidityFlags): boolean {
+  return (
+    flags.ta_out_of_range ||
+    flags.dmrt_out_of_range ||
+    flags.wind_high_clamped ||
+    flags.pa_out_of_range
+  );
+}
+
 export function computeUTCI(
   taC: number,
   tmrtC: number,
   v10Ms: number,
   rhPct: number
 ): UTCIResult {
-  const safeTaRaw = Number.isFinite(taC) ? taC : 20;
-  const safeTmrtRaw = Number.isFinite(tmrtC) ? tmrtC : safeTaRaw;
-  const safeV10Raw = Number.isFinite(v10Ms) ? v10Ms : 0.5;
-  const safeRhRaw = Number.isFinite(rhPct) ? Math.max(0, Math.min(100, rhPct)) : 50;
+  // Never substitute invented inputs: a missing value yields NaN with an explicit flag.
+  if (
+    !Number.isFinite(taC) ||
+    !Number.isFinite(tmrtC) ||
+    !Number.isFinite(v10Ms) ||
+    !Number.isFinite(rhPct)
+  ) {
+    return {
+      utciC: NaN,
+      category: classifyUTCI(NaN),
+      clamped: false,
+      flags: {
+        ta_out_of_range: false,
+        dmrt_out_of_range: false,
+        wind_calm_clamped: false,
+        wind_high_clamped: false,
+        pa_out_of_range: false,
+        missing_input: true,
+      },
+    };
+  }
+  const safeTaRaw = taC;
+  const safeTmrtRaw = tmrtC;
+  const safeV10Raw = v10Ms;
+  const safeRhRaw = Math.max(0, Math.min(100, rhPct));
 
   const taOut = safeTaRaw < -50 || safeTaRaw > 50;
   const ta = Math.max(-50, Math.min(50, safeTaRaw));
@@ -287,6 +322,7 @@ export function computeUTCI(
     wind_calm_clamped: windCalmClamped,
     wind_high_clamped: windHighClamped,
     pa_out_of_range: paOut,
+    missing_input: false,
   };
   const clamped =
     taOut || dmrtOut || windCalmClamped || windHighClamped || paOut;

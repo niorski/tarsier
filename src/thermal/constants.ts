@@ -113,6 +113,13 @@ export const UTCI_STRESS_CATEGORIES: readonly UTCIStressCategory[] = [
   },
 ] as const;
 
+/** Display label and colour for a UTCI value; a missing (NaN) value reads "No data", never a stress class. */
+export function describeUTCI(utciC: number): { label: string; shortLabel: string; hex: string } {
+  if (!Number.isFinite(utciC)) return { label: 'No data', shortLabel: 'No data', hex: '#9CA3AF' };
+  const cat = classifyUTCI(utciC);
+  return { label: cat.label, shortLabel: cat.shortLabel, hex: cat.hex };
+}
+
 export function classifyUTCI(utciC: number): UTCIStressCategory {
   for (const cat of UTCI_STRESS_CATEGORIES) {
     if (utciC > cat.minC && utciC <= cat.maxC) {

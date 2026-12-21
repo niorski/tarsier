@@ -58,4 +58,18 @@ describe('Bröde (2012) UTCI polynomial & clamping validation', () => {
     expect(computeUTCI(38, 52, 1.0, 60).category.id).toBe(3);
     expect(computeUTCI(45, 72, 1.0, 60).category.id).toBe(4);
   });
+
+  it('returns NaN with a missing_input flag instead of inventing inputs', () => {
+    for (const args of [
+      [NaN, 30, 2, 60],
+      [30, NaN, 2, 60],
+      [30, 30, NaN, 60],
+      [30, 30, 2, NaN],
+    ] as const) {
+      const res = computeUTCI(args[0], args[1], args[2], args[3]);
+      expect(Number.isNaN(res.utciC)).toBe(true);
+      expect(res.flags.missing_input).toBe(true);
+    }
+    expect(computeUTCI(30, 30, 2, 60).flags.missing_input).toBe(false);
+  });
 });

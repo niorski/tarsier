@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMapStore } from '../store/useMapStore';
-import { classifyUTCI, METRIC_METADATA } from '../thermal/constants';
+import { describeUTCI, METRIC_METADATA } from '../thermal/constants';
 import { formatTemp } from '../utils/format';
 
 export const HoverTooltip: React.FC = () => {
@@ -13,7 +13,7 @@ export const HoverTooltip: React.FC = () => {
   if (!hover) return null;
 
   const meta = METRIC_METADATA[activeMetric];
-  const utciCat = classifyUTCI(hover.utciC);
+  const utciCat = describeUTCI(hover.utciC);
   const x = Math.min(window.innerWidth - 230, Math.max(12, hover.point[0] + 16));
   const y = Math.min(window.innerHeight - 90, Math.max(72, hover.point[1] - 18));
 
@@ -42,7 +42,7 @@ export const HoverTooltip: React.FC = () => {
               • UHI {formatTemp(hover.uhiDeltaC, tempUnit, 1, true)}
             </span>
           )}
-        <span className="font-mono-num">• {hover.missProbabilityPct}% err</span>
+        <span className="font-mono-num">• ~{hover.missProbabilityPct}% err</span>
       </div>
     </div>
   );

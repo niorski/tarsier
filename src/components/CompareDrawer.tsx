@@ -105,7 +105,7 @@ export const CompareDrawer: React.FC = () => {
                       ~{loc.livability.extremeHeatDays2050Est}d/yr
                     </td>
                     <td className="font-mono-num py-2.5">
-                      {loc.missProbabilityPct}% off
+                      ~{loc.missProbabilityPct}% off
                     </td>
                   </tr>
                 ))}

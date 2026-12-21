@@ -643,8 +643,17 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     const octx = offscreen.getContext('2d');
     if (!octx) return null;
 
-    const { width, height, values, missProbabilityPct, metricId, colorMode, colorblindSafe, showUncertaintyHatch } =
-      input;
+    const {
+      width,
+      height,
+      values,
+      missProbabilityPct,
+      flagged,
+      metricId,
+      colorMode,
+      colorblindSafe,
+      showUncertaintyHatch,
+    } = input;
     const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
     const span = Math.max(1e-6, maxVal - minVal);
     const lut = buildColormapLUT(metricId, colorMode, colorblindSafe);
@@ -655,6 +664,13 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
       const cx = Math.max(0, Math.min(width - 1, ix));
       const cy = Math.max(0, Math.min(height - 1, iy));
       return values[cy * width + cx]!;
+    };
+
+    const sampleFlagClamped = (ix: number, iy: number): number => {
+      if (!flagged) return 0;
+      const cx = Math.max(0, Math.min(width - 1, ix));
+      const cy = Math.max(0, Math.min(height - 1, iy));
+      return flagged[cy * width + cx] ? 1 : 0;
     };
 
     const sampleMissClamped = (ix: number, iy: number): number => {
@@ -745,6 +761,18 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
               g = Math.round(g * (1 - blend) + 252 * blend);
               b = Math.round(b * (1 - blend) + 255 * blend);
             }
+          }
+        }
+
+        // Validity hatch (always on): grey cross-hatch where UTCI inputs left the valid domain
+        if (flagged) {
+          const flagFrac =
+            (sampleFlagClamped(x0, y0) * (1 - fx) + sampleFlagClamped(x0 + 1, y0) * fx) * (1 - fy) +
+            (sampleFlagClamped(x0, y0 + 1) * (1 - fx) + sampleFlagClamped(x0 + 1, y0 + 1) * fx) * fy;
+          if (flagFrac >= 0.5 && ((px + py) % 7 === 0 || (px - py + 7 * rw) % 7 === 0)) {
+            r = Math.round(r * 0.4 + 107 * 0.6);
+            g = Math.round(g * 0.4 + 115 * 0.6);
+            b = Math.round(b * 0.4 + 128 * 0.6);
           }
         }
 

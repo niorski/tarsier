@@ -83,6 +83,11 @@ export interface ComputedThermalGrid {
   metrics: Record<MetricId, Float32Array>;
   /** Forecast error likelihood % (0..100), Float32Array(hoursCount * width * height) */
   missProbabilityPct: Float32Array;
+  /**
+   * 1 where UTCI inputs fell outside the Bröde (2012) fitted domain and were clamped
+   * (see isOutsideUtciDomain), else 0. Uint8Array(hoursCount * width * height)
+   */
+  utciFlagged: Uint8Array;
   /** Total uncertainty sigma (°C), Float32Array(hoursCount * width * height) */
   sigmaC: Float32Array;
   /** Mean uncertainty across viewport per hour */

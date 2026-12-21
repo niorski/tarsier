@@ -32,8 +32,8 @@ export const LegendHUD: React.FC = () => {
     activeMetric === 'uhi_delta' && viewportZoom < 11.5
       ? 'Urban Heat Trap Potential (LCZ 2–3 ref)'
       : viewportZoom >= 11.5 && uhiEnabled
-      ? 'Open-sky + OSM UHI • ~9 km NWP grid'
-      : 'Regional NWP ~9 km (ECMWF / GFS / ICON)';
+      ? 'Open-sky + OSM UHI • ECMWF IFS ~9 km model'
+      : 'Regional weather model • ECMWF IFS ~9 km';
 
   const exposureLabel =
     exposureMode === 'shade' ? 'Shade preview' : resolutionLabel;
@@ -44,7 +44,7 @@ export const LegendHUD: React.FC = () => {
     ? usedCmip6
       ? 'CMIP6 HighResMIP (EC-Earth3P • MRI)'
       : 'IPCC AR6 + Open-Meteo Baseline'
-    : 'Open-Meteo (ECMWF IFS • NOAA GFS • ICON)';
+    : 'ECMWF IFS ~9 km via Open-Meteo';
 
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -200,6 +200,26 @@ export const LegendHUD: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Validity hatch key (renderers cross-hatch cells outside the formula's valid range) */}
+          <div
+            id="hc-validity-hatch-key"
+            className="mt-2 flex items-start gap-1.5 text-[10px] opacity-75"
+          >
+            <span
+              aria-hidden="true"
+              className="mt-0.5 inline-block h-3 w-3 shrink-0 rounded-sm border border-black/15"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(45deg, rgba(107,115,128,0.75) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, rgba(107,115,128,0.75) 0 1px, transparent 1px 4px)',
+              }}
+            />
+            <span>
+              Grey cross-hatch: next to missing data
+              {activeMetric === 'utci' ? ', or outside the range the UTCI formula is valid for' : ''}.
+              Treat those values as unreliable.
+            </span>
+          </div>
 
           {/* Honest Disclaimers & Explicit Data Citations Footer */}
           {meta.disclaimer && (

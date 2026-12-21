@@ -276,7 +276,7 @@ export function isViewportInsideGridCore(
 
 /**
  * Builds a lightweight 3x3 (9-point) uniform Mercator Y subgrid for querying
- * Open-Meteo's 31-member GFS Ensemble spread or CMIP6 HighResMIP climate deltas.
+ * Open-Meteo's 51-member ECMWF ensemble spread or CMIP6 HighResMIP climate deltas.
  */
 export function buildEnsembleSubgrid(mainGrid: SnappedGridSpec): SnappedGridSpec {
   const width = 3;

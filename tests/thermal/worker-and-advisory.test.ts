@@ -62,6 +62,51 @@ describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', (
     expect(res.metrics.mrt[0]!).toBeGreaterThan(res.metrics.air_temp[0]!);
   });
 
+  it('marks cells with missing wind as no data and flags UTCI outside its valid domain', () => {
+    const cells = 3; // 3x1 grid: [normal, missing wind, hot & very humid (pa > 5 kPa)]
+    const nowMs = Date.UTC(2026, 5, 21, 4, 0, 0);
+    const req: ThermalComputeRequest = {
+      type: 'compute',
+      jobId: 2,
+      weather: {
+        bounds: [120.8, 14.5, 121.2, 14.7],
+        width: 3,
+        height: 1,
+        zoom: 11,
+        lats: new Float32Array(cells).fill(14.6),
+        lngs: new Float32Array(cells).fill(121.0),
+        elevationsM: new Float32Array(cells).fill(10),
+        timestampsUtcMs: new Float64Array([nowMs]),
+        hourlyIsoUtc: [new Date(nowMs).toISOString()],
+        taC: new Float32Array([31, 31, 40]),
+        rhPct: new Float32Array([60, 60, 92]),
+        v10Ms: new Float32Array([2, NaN, 2]),
+        ghiWm2: new Float32Array(cells).fill(700),
+        dniWm2: new Float32Array(cells).fill(600),
+        dhiWm2: new Float32Array(cells).fill(150),
+        cloudCoverPct: new Float32Array(cells).fill(10),
+      },
+      ensemble: null,
+      morphology: null,
+      options: {
+        uhiEnabled: false,
+        exposureMode: 'sun',
+        horizon: '48h',
+        climateScenario: 'ssp245',
+        referenceNowUtcMs: nowMs,
+      },
+    };
+
+    const res = runThermalGridComputation(req);
+    expect(Number.isFinite(res.metrics.utci[0]!)).toBe(true);
+    expect(res.utciFlagged[0]).toBe(0);
+    // Missing wind: no invented calm-air value
+    expect(Number.isNaN(res.metrics.utci[1]!)).toBe(true);
+    expect(Number.isNaN(res.metrics.wbgt[1]!)).toBe(true);
+    // Vapour pressure above the 5 kPa fitted limit is clamped and flagged
+    expect(res.utciFlagged[2]).toBe(1);
+  });
+
   it('produces coherent Going-Out advice and 0-100 Livability profiles', () => {
     const uhi = computeUrbanHeatIsland({
       morphology: {

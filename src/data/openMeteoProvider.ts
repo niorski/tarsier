@@ -11,8 +11,15 @@ import type { PointForecastDetail, WeatherProvider } from './WeatherProvider';
 const DEFAULT_FORECAST_BASE = 'https://api.open-meteo.com/v1/forecast';
 const DEFAULT_ENSEMBLE_BASE = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 const DEFAULT_CLIMATE_BASE = 'https://climate-api.open-meteo.com/v1/climate';
-const NWP_SOURCE_CITATION =
-  'Open-Meteo Seamless NWP (ECMWF IFS 9 km / NOAA GFS / DWD ICON) + Copernicus 90 m DEM';
+/**
+ * Deterministic forecast model requested explicitly (never `best_match`), so the citation
+ * names the model that actually served the data and the ensemble spread comes from the
+ * same model family.
+ */
+export const FORECAST_MODEL = 'ecmwf_ifs';
+/** ECMWF IFS 0.25° ensemble (50 perturbed members + control) matching FORECAST_MODEL. */
+export const ENSEMBLE_MODEL = 'ecmwf_ifs025';
+const NWP_SOURCE_CITATION = 'ECMWF IFS (~9 km) via Open-Meteo';
 
 const FORECAST_TTL_MS = 45 * 60 * 1000;
 const ENSEMBLE_TTL_MS = 3 * 60 * 60 * 1000;
@@ -187,7 +194,8 @@ function extractEnsembleSpreadHourly(
   const taKeys = keys.filter((k) => k.startsWith('temperature_2m_member'));
   const rhKeys = keys.filter((k) => k.startsWith('relative_humidity_2m_member'));
   const vKeys = keys.filter((k) => k.startsWith('wind_speed_10m_member'));
-  const ghiKeys = keys.filter((k) => k.startsWith('shortwave_radiation_member'));
+  // Instantaneous radiation, matching the deterministic forecast's `*_instant` fields
+  const ghiKeys = keys.filter((k) => k.startsWith('shortwave_radiation_instant_member'));
 
   const out: EnsembleSpreadSample[] = new Array(hoursCount);
   for (let h = 0; h < hoursCount; h++) {
@@ -230,7 +238,7 @@ export class OpenMeteoProvider implements WeatherProvider {
       throw new Error(`Refusing to query ${grid.lats.length} coordinates (> 64 cap)`);
     }
 
-    const cacheKey = `${this.id}:forecast-v2:${days}d:${grid.key}:${utcHourBucket()}`;
+    const cacheKey = `${this.id}:forecast-v3:${days}d:${grid.key}:${utcHourBucket()}`;
     const cached = await this.forecastCache.get(cacheKey);
     if (cached) {
       return { payload: cached, fromCache: true };
@@ -258,9 +266,9 @@ export class OpenMeteoProvider implements WeatherProvider {
           'diffuse_radiation_instant',
           'cloud_cover',
         ].join(','),
+        models: FORECAST_MODEL,
         wind_speed_unit: 'ms',
         timezone: 'UTC',
-        cell_selection: 'nearest',
         forecast_days: String(days),
       });
 
@@ -313,7 +321,7 @@ export class OpenMeteoProvider implements WeatherProvider {
 
           taC[outIdx] = typeof ta === 'number' ? ta : NaN;
           rhPct[outIdx] = typeof rh === 'number' ? rh : NaN;
-          v10Ms[outIdx] = typeof v10 === 'number' ? v10 : 0.5;
+          v10Ms[outIdx] = typeof v10 === 'number' ? v10 : NaN;
           ghiWm2[outIdx] = typeof ghi === 'number' ? ghi : 0;
           dniWm2[outIdx] = typeof dni === 'number' ? dni : 0;
           dhiWm2[outIdx] = typeof dhi === 'number' ? dhi : 0;
@@ -363,7 +371,7 @@ export class OpenMeteoProvider implements WeatherProvider {
 
     const days = forecastDaysForHorizon(horizon);
     const subgrid = buildEnsembleSubgrid(grid);
-    const cacheKey = `${this.id}:ensemble:${days}d:${subgrid.key}:${utcHourBucket()}`;
+    const cacheKey = `${this.id}:ensemble-v2:${days}d:${subgrid.key}:${utcHourBucket()}`;
     const cached = await this.ensembleCache.get(cacheKey);
     if (cached) return cached;
 
@@ -378,12 +386,11 @@ export class OpenMeteoProvider implements WeatherProvider {
           'temperature_2m',
           'relative_humidity_2m',
           'wind_speed_10m',
-          'shortwave_radiation',
+          'shortwave_radiation_instant',
         ].join(','),
-        models: 'gfs_seamless',
+        models: ENSEMBLE_MODEL,
         wind_speed_unit: 'ms',
         timezone: 'UTC',
-        cell_selection: 'nearest',
         forecast_days: String(days),
       });
 
@@ -570,9 +577,9 @@ export class OpenMeteoProvider implements WeatherProvider {
         'diffuse_radiation_instant',
         'cloud_cover',
       ].join(','),
+      models: FORECAST_MODEL,
       wind_speed_unit: 'ms',
       timezone: 'UTC',
-      cell_selection: 'nearest',
       forecast_days: String(days),
     });
 
@@ -588,12 +595,11 @@ export class OpenMeteoProvider implements WeatherProvider {
         'temperature_2m',
         'relative_humidity_2m',
         'wind_speed_10m',
-        'shortwave_radiation',
+        'shortwave_radiation_instant',
       ].join(','),
-      models: 'gfs_seamless',
+      models: ENSEMBLE_MODEL,
       wind_speed_unit: 'ms',
       timezone: 'UTC',
-      cell_selection: 'nearest',
       forecast_days: String(days),
     });
 
@@ -626,7 +632,7 @@ export class OpenMeteoProvider implements WeatherProvider {
       timestampsUtcMs[h] = Date.parse(hourlyIsoUtc[h]!);
       taC[h] = item.hourly.temperature_2m[h] ?? NaN;
       rhPct[h] = item.hourly.relative_humidity_2m[h] ?? NaN;
-      v10Ms[h] = item.hourly.wind_speed_10m[h] ?? 0.5;
+      v10Ms[h] = item.hourly.wind_speed_10m[h] ?? NaN;
       ghiWm2[h] =
         item.hourly.shortwave_radiation_instant?.[h] ?? item.hourly.shortwave_radiation?.[h] ?? 0;
       dniWm2[h] =

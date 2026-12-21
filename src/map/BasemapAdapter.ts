@@ -21,6 +21,11 @@ export interface ThermalGridOverlayInput {
   height: number;
   values: Float32Array; // Row-major canonical scalar values (row 0 = south, row H-1 = north)
   missProbabilityPct: Float32Array | null;
+  /**
+   * Per-cell 1/0 mask of values computed outside the formula's valid domain (UTCI only).
+   * Renderers hatch these cells; cells next to missing data are hatched as well.
+   */
+  flagged: Uint8Array | null;
   metricId: MetricId;
   colorMode: ColorRenderMode;
   colorblindSafe: boolean;

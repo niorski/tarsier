@@ -2,7 +2,7 @@ import { classifyUTCI, DEFAULT_UNCERTAINTY_TOLERANCE_C } from './constants';
 import { computeAuxiliaryIndices } from './indices';
 import { computeSolarMRT } from './mrt';
 import { getSolarPosition } from './solar';
-import { computeUTCI } from './utci';
+import { computeUTCI, isOutsideUtciDomain } from './utci';
 import type {
   ClimateScenario,
   ConfidenceTier,
@@ -105,7 +105,7 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
       input.ensembleSpread.sigmaV10Ms > 0)
   ) {
     source = 'ensemble';
-    // Propagate 31-member GFS ensemble spreads into approximate UTCI sigma
+    // Propagate 51-member ECMWF ensemble spreads into approximate UTCI sigma
     const sTa = input.ensembleSpread.sigmaTaC;
     const sRh = input.ensembleSpread.sigmaRhPct;
     const sV = input.ensembleSpread.sigmaV10Ms;
@@ -154,9 +154,9 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
   if (input.isClimateProjection) {
     summary = `${missProbabilityPct}% scenario & GCM variance (>±${toleranceC.toFixed(0)}°C) for ${input.climateYear ?? 2050} multi-model projection.`;
   } else if (source === 'ensemble') {
-    summary = `${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C) based on 31-member GFS ensemble spread & sub-grid terrain.`;
+    summary = `~${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C), a rough estimate from 51-member ECMWF ensemble spread & sub-grid terrain.`;
   } else {
-    summary = `${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C) from lead-time atmospheric decay & cloud variability.`;
+    summary = `~${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C), a rough estimate from lead time & cloud variability.`;
   }
 
   return {
@@ -215,6 +215,8 @@ export function projectClimateHorizon(params: ClimateProjectionParams): {
   wetBulbProjectedC: number;
   wbgtProjectedC: number;
   dewPointProjectedC: number;
+  /** UTCI inputs were clamped into the polynomial's fitted domain (isOutsideUtciDomain) */
+  utciOutsideDomain: boolean;
   warmingDeltaC: number;
   uncertainty: UncertaintyResult;
 } {
@@ -253,6 +255,7 @@ export function projectClimateHorizon(params: ClimateProjectionParams): {
   const solarPos = getSolarPosition(params.lat, params.lng, params.utcMs);
   const tmrtProjectedC = computeSolarMRT({
     taC: taProjectedC,
+    rhPct: rhProjectedPct,
     ghiWm2: params.ghiWm2,
     dniWm2: params.dniWm2,
     dhiWm2: params.dhiWm2,
@@ -289,6 +292,7 @@ export function projectClimateHorizon(params: ClimateProjectionParams): {
     wetBulbProjectedC: aux.wetBulbC,
     wbgtProjectedC: aux.wbgtC,
     dewPointProjectedC: aux.dewPointC,
+    utciOutsideDomain: isOutsideUtciDomain(utciRes.flags),
     warmingDeltaC,
     uncertainty,
   };

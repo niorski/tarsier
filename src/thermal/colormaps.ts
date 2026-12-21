@@ -6,18 +6,40 @@ interface ColorStop {
   rgb: readonly [number, number, number];
 }
 
-const UTCI_CONTINUOUS_STOPS: readonly ColorStop[] = [
-  { value: -40, rgb: [43, 28, 90] },
-  { value: -33, rgb: [8, 69, 148] },
-  { value: -20, rgb: [33, 113, 181] },
-  { value: -6, rgb: [66, 146, 198] },
-  { value: 4.5, rgb: [158, 202, 225] },
-  { value: 17.5, rgb: [161, 217, 155] },
-  { value: 29, rgb: [253, 187, 132] },
-  { value: 35, rgb: [239, 101, 72] },
-  { value: 42, rgb: [178, 24, 43] },
-  { value: 50, rgb: [103, 0, 31] },
-];
+/**
+ * Continuous UTCI ramp built from the official stress categories: each category shades from
+ * a lighter to a darker tint of its own colour, then steps to the next category's colour
+ * exactly at the threshold (9, 26, 32, 38, 46 °C …), so colour edges match stress classes.
+ */
+const UTCI_DOMAIN: readonly [number, number] = [-40, 50];
+const UTCI_BORDER_EPS = 1e-3;
+
+function tint(rgb: readonly [number, number, number], towards: number, amount: number): [number, number, number] {
+  return [
+    Math.round(rgb[0] + (towards - rgb[0]) * amount),
+    Math.round(rgb[1] + (towards - rgb[1]) * amount),
+    Math.round(rgb[2] + (towards - rgb[2]) * amount),
+  ];
+}
+
+function buildUtciContinuousStops(): ColorStop[] {
+  const stops: ColorStop[] = [];
+  for (const cat of UTCI_STRESS_CATEGORIES) {
+    const lo = Math.max(UTCI_DOMAIN[0], cat.minC);
+    const hi = Math.min(UTCI_DOMAIN[1], cat.maxC);
+    if (!(hi > lo)) continue;
+    stops.push({ value: lo + (stops.length ? UTCI_BORDER_EPS : 0), rgb: tint(cat.rgb, 255, 0.22) });
+    stops.push({ value: hi, rgb: tint(cat.rgb, 0, 0.12) });
+  }
+  return stops;
+}
+
+const UTCI_CONTINUOUS_STOPS: readonly ColorStop[] = buildUtciContinuousStops();
+
+/** Exposed for tests: the continuous UTCI ramp's colour at a value (°C). */
+export function utciContinuousColor(valueC: number): [number, number, number] {
+  return interpolateStops(UTCI_CONTINUOUS_STOPS, valueC);
+}
 
 const AIR_TEMP_STOPS: readonly ColorStop[] = [
   { value: -20, rgb: [49, 27, 146] },
@@ -192,7 +214,8 @@ export function buildLegendGradientCSS(
 ): string {
   const lut = buildColormapLUT(metricId, mode, colorblindSafe);
   const stops: string[] = [];
-  const sampleCount = mode === 'categorical' ? 64 : 24;
+  // Dense enough that category edges in the continuous UTCI ramp stay sharp in the legend
+  const sampleCount = mode === 'categorical' ? 64 : 96;
   for (let i = 0; i <= sampleCount; i++) {
     const idx = Math.min(255, Math.round((i / sampleCount) * 255));
     const o = idx * 4;

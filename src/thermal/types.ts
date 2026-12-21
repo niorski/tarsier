@@ -22,6 +22,8 @@ export interface UTCIValidityFlags {
   wind_calm_clamped: boolean;
   wind_high_clamped: boolean;
   pa_out_of_range: boolean;
+  /** An input (Ta, Tmrt, wind or RH) was missing or non-finite; utciC is NaN */
+  missing_input: boolean;
 }
 
 export interface UTCIStressCategory {

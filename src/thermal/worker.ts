@@ -1,4 +1,5 @@
 import { computeAuxiliaryIndices } from './indices';
+import { rhAtConstantVaporPressure } from './psychrometrics';
 import { computeSolarMRT } from './mrt';
 import { getSolarPosition } from './solar';
 import type { EnsembleSpreadSample, MetricId, UrbanMorphologyCell } from './types';
@@ -8,7 +9,7 @@ import {
   STANDARD_URBAN_CORE_MORPHOLOGY,
 } from './uhi';
 import { computeForecastUncertainty, projectClimateHorizon } from './uncertainty';
-import { computeUTCI } from './utci';
+import { computeUTCI, isOutsideUtciDomain } from './utci';
 import type {
   ClimateDeltaGridPayload,
   EnsembleSpreadGridPayload,
@@ -113,6 +114,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
   };
 
   const missProbabilityPct = new Float32Array(totalCount);
+  const utciFlagged = new Uint8Array(totalCount);
   const sigmaC = new Float32Array(totalCount);
   const hourlyMeanMissPct = new Float32Array(hoursCount);
   const hourlyMeanSigmaC = new Float32Array(hoursCount);
@@ -144,7 +146,8 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
         const dhiRaw = weather.dhiWm2[idx]!;
         const cloudRaw = weather.cloudCoverPct[idx]!;
 
-        if (!Number.isFinite(taRaw) || !Number.isFinite(rhRaw)) {
+        // Any missing core input (incl. wind) makes the cell "no data" instead of an invented value
+        if (!Number.isFinite(taRaw) || !Number.isFinite(rhRaw) || !Number.isFinite(v10Raw)) {
           (Object.keys(metrics) as MetricId[]).forEach((m) => {
             metrics[m][idx] = NaN;
           });
@@ -192,6 +195,8 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
 
         const uhiAirDelta = options.uhiEnabled && morph.hasVectorDetail ? uhi.totalAirDeltaC : 0;
         const taEffective = taRaw + uhiAirDelta;
+        // UHI warms the same air mass without adding moisture: hold vapour pressure, lower RH
+        const rhEffective = rhAtConstantVaporPressure(taRaw, rhRaw, taEffective);
         const svfEffective = options.uhiEnabled && morph.hasVectorDetail ? uhi.svfEffective : 1.0;
         const groundAlbedo = options.uhiEnabled && morph.hasVectorDetail ? uhi.groundAlbedo : 0.2;
         const groundHeatingCoeff =
@@ -202,7 +207,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           if (cmipSample) usedCmip6Any = true;
           const proj = projectClimateHorizon({
             taC: taEffective,
-            rhPct: rhRaw,
+            rhPct: rhEffective,
             v10Ms: v10Raw,
             ghiWm2: ghiRaw,
             dniWm2: dniRaw,
@@ -229,6 +234,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           metrics.wet_bulb[idx] = proj.wetBulbProjectedC;
           metrics.wbgt[idx] = proj.wbgtProjectedC;
           metrics.dew_point[idx] = proj.dewPointProjectedC;
+          utciFlagged[idx] = proj.utciOutsideDomain ? 1 : 0;
           missProbabilityPct[idx] = proj.uncertainty.missProbabilityPct;
           sigmaC[idx] = proj.uncertainty.sigmaC;
           missSum += proj.uncertainty.missProbabilityPct;
@@ -237,6 +243,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
         } else {
           const tmrt = computeSolarMRT({
             taC: taEffective,
+            rhPct: rhEffective,
             ghiWm2: ghiRaw,
             dniWm2: dniRaw,
             dhiWm2: dhiRaw,
@@ -248,8 +255,8 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
             groundHeatingCoeff,
           });
 
-          const utciRes = computeUTCI(taEffective, tmrt, v10Raw, rhRaw);
-          const aux = computeAuxiliaryIndices(taEffective, rhRaw, tmrt, v10Raw);
+          const utciRes = computeUTCI(taEffective, tmrt, v10Raw, rhEffective);
+          const aux = computeAuxiliaryIndices(taEffective, rhEffective, tmrt, v10Raw);
 
           metrics.air_temp[idx] = taEffective;
           metrics.mrt[idx] = tmrt;
@@ -259,6 +266,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           metrics.wet_bulb[idx] = aux.wetBulbC;
           metrics.wbgt[idx] = aux.wbgtC;
           metrics.dew_point[idx] = aux.dewPointC;
+          utciFlagged[idx] = isOutsideUtciDomain(utciRes.flags) ? 1 : 0;
 
           const ensSample = sampleEnsembleNearestOrBilinear(ensemble, h, uNorm, vNorm);
           const unc = computeForecastUncertainty({
@@ -294,6 +302,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
     hourlyIsoUtc: weather.hourlyIsoUtc,
     metrics,
     missProbabilityPct,
+    utciFlagged,
     sigmaC,
     hourlyMeanMissPct,
     hourlyMeanSigmaC,
@@ -320,6 +329,7 @@ if (workerSelf && typeof window === 'undefined') {
       const transferables: Transferable[] = [
         result.timestampsUtcMs.buffer,
         result.missProbabilityPct.buffer,
+        result.utciFlagged.buffer,
         result.sigmaC.buffer,
         result.hourlyMeanMissPct.buffer,
         result.hourlyMeanSigmaC.buffer,
