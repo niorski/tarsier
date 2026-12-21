@@ -174,7 +174,14 @@ export interface MapStoreState {
   // Data status
   isFetchingWeather: boolean;
   isComputingWorker: boolean;
-  isFallbackData: boolean;
+  /**
+   * Where the weather on screen comes from: 'live' (fresh), 'cached' (last good forecast
+   * shown because the refresh failed; see weatherFetchedAtMs) or 'unavailable' (nothing
+   * real to show, so no overlay is drawn). Never synthetic.
+   */
+  weatherDataStatus: 'live' | 'cached' | 'unavailable';
+  /** When the forecast on screen was fetched (epoch ms), if known */
+  weatherFetchedAtMs: number | null;
   lastUpdatedLabel: string;
   toast: ToastNotice | null;
 
@@ -220,7 +227,8 @@ export interface MapStoreState {
   setStatusFlags: (flags: {
     isFetchingWeather?: boolean;
     isComputingWorker?: boolean;
-    isFallbackData?: boolean;
+    weatherDataStatus?: 'live' | 'cached' | 'unavailable';
+    weatherFetchedAtMs?: number | null;
     lastUpdatedLabel?: string;
   }) => void;
   showToast: (kind: ToastNotice['kind'], message: string) => void;
@@ -275,7 +283,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   isFetchingWeather: false,
   isComputingWorker: false,
-  isFallbackData: false,
+  weatherDataStatus: 'live',
+  weatherFetchedAtMs: null,
   lastUpdatedLabel: '',
   toast: null,
 

@@ -287,8 +287,9 @@ export const AboutModal: React.FC = () => {
               <strong>Good to know:</strong> Weather forecast grids measure areas roughly 9 km
               across, so an individual shaded sidewalk, rooftop, or air-conditioned plaza can feel
               different from the map average. Outdoor WBGT is a helpful planning estimate rather than
-              an official workplace safety sensor. If a weather server is temporarily busy, Tarsier
-              clearly flags when it shows cached or estimated fallback data.
+              an official workplace safety sensor. If the weather server can&rsquo;t be reached, Tarsier
+              shows the last forecast it fetched, with the time it was fetched, or shows no data. It
+              never fills gaps with invented values.
             </div>
           </section>
         </div>

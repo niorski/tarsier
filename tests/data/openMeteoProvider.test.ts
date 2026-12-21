@@ -74,4 +74,38 @@ describe('OpenMeteoProvider requests', () => {
     expect(params.get('hourly')).toContain('shortwave_radiation_instant');
     expect(params.has('cell_selection')).toBe(false);
   });
+
+  it('on a failed refresh returns the last good forecast with its fetch time, never invented data', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const t0 = Date.UTC(2026, 11, 21, 3, 10);
+      vi.setSystemTime(t0);
+      let online = true;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (!online) throw new TypeError('Failed to fetch');
+          const n = new URL(url).searchParams.get('latitude')!.split(',').length;
+          return new Response(JSON.stringify(forecastBody(n, 3)), { status: 200 });
+        })
+      );
+      const provider = new OpenMeteoProvider();
+      const grid = buildSnappedGrid({ west: 120.9, south: 14.5, east: 121.1, north: 14.7, zoom: 11 });
+      const live = await provider.fetchWeatherGrid(grid, '48h');
+      expect(live.staleFetchedAtMs).toBeUndefined();
+
+      // An hour later (new cache bucket) Open-Meteo is unreachable
+      vi.setSystemTime(t0 + 65 * 60 * 1000);
+      online = false;
+      const stale = await provider.fetchWeatherGrid(grid, '48h');
+      expect(stale.staleFetchedAtMs).toBe(t0);
+      expect(stale.payload.taC[0]).toBe(30); // the real earlier forecast, unchanged
+
+      // A grid that was never fetched has nothing real to show: the provider throws
+      const other = buildSnappedGrid({ west: 2.2, south: 48.7, east: 2.5, north: 49.0, zoom: 11 });
+      await expect(provider.fetchWeatherGrid(other, '48h')).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

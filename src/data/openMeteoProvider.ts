@@ -6,7 +6,7 @@ import type {
 } from '../thermal/workerTypes';
 import { TwoTierCache } from './cache';
 import { buildEnsembleSubgrid, forecastDaysForHorizon, type SnappedGridSpec } from './gridSnap';
-import type { PointForecastDetail, WeatherProvider } from './WeatherProvider';
+import type { PointForecastDetail, WeatherGridResult, WeatherProvider } from './WeatherProvider';
 
 const DEFAULT_FORECAST_BASE = 'https://api.open-meteo.com/v1/forecast';
 const DEFAULT_ENSEMBLE_BASE = 'https://ensemble-api.open-meteo.com/v1/ensemble';
@@ -226,14 +226,45 @@ export class OpenMeteoProvider implements WeatherProvider {
   private forecastCache = new TwoTierCache<RawWeatherGridPayload>();
   private ensembleCache = new TwoTierCache<EnsembleSpreadGridPayload>();
   private climateCache = new TwoTierCache<ClimateDeltaGridPayload>();
+  /**
+   * Last successfully fetched forecast per grid, kept for the forecast's own length so a
+   * failed refresh can show real (older, disclosed) data instead of nothing or invented data.
+   */
+  private lastGoodCache = new TwoTierCache<{ payload: RawWeatherGridPayload; fetchedAtMs: number }>();
   private inFlightGrids = new Map<string, Promise<RawWeatherGridPayload>>();
 
   async fetchWeatherGrid(
     grid: SnappedGridSpec,
     horizon: ProjectionHorizon,
     signal?: AbortSignal
-  ): Promise<{ payload: RawWeatherGridPayload; fromCache: boolean }> {
+  ): Promise<WeatherGridResult> {
     const days = forecastDaysForHorizon(horizon);
+    const lastGoodKey = `${this.id}:lastgood-v1:${days}d:${grid.key}`;
+    try {
+      const res = await this.fetchWeatherGridLive(grid, days, signal);
+      if (!res.fromCache) {
+        void this.lastGoodCache.set(
+          lastGoodKey,
+          { payload: res.payload, fetchedAtMs: Date.now() },
+          days * 24 * 60 * 60 * 1000
+        );
+      }
+      return res;
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
+      const lastGood = await this.lastGoodCache.get(lastGoodKey);
+      if (lastGood) {
+        return { payload: lastGood.payload, fromCache: true, staleFetchedAtMs: lastGood.fetchedAtMs };
+      }
+      throw err;
+    }
+  }
+
+  private async fetchWeatherGridLive(
+    grid: SnappedGridSpec,
+    days: number,
+    signal?: AbortSignal
+  ): Promise<WeatherGridResult> {
     if (grid.lats.length > 64) {
       throw new Error(`Refusing to query ${grid.lats.length} coordinates (> 64 cap)`);
     }

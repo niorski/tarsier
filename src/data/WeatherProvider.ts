@@ -23,13 +23,24 @@ export interface PointForecastDetail {
   sourceCitation?: string;
 }
 
+export interface WeatherGridResult {
+  payload: RawWeatherGridPayload;
+  fromCache: boolean;
+  /**
+   * Set only when the live request failed and the last successfully fetched forecast for
+   * this grid is returned instead: when that forecast was fetched (epoch ms). The UI must
+   * disclose it. Providers never invent data when nothing real is available; they throw.
+   */
+  staleFetchedAtMs?: number;
+}
+
 export interface WeatherProvider {
   readonly id: string;
   fetchWeatherGrid(
     grid: SnappedGridSpec,
     horizon: ProjectionHorizon,
     signal?: AbortSignal
-  ): Promise<{ payload: RawWeatherGridPayload; fromCache: boolean }>;
+  ): Promise<WeatherGridResult>;
 
   fetchEnsembleSpreadGrid(
     grid: SnappedGridSpec,

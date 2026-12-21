@@ -1,9 +1,5 @@
 import { useEffect, useRef } from 'react';
 import {
-  buildClimatologyFallbackGrid,
-  buildClimatologyFallbackPoint,
-} from '../data/climatologyFallback';
-import {
   buildGlobalBackdropGrid,
   buildSnappedGrid,
   isViewportInsideGridCore,
@@ -61,6 +57,10 @@ function horizonFamilyOf(h: ProjectionHorizon | null): string {
   return h;
 }
 
+function formatClock(epochMs: number): string {
+  return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export function useThermalController(
   adapterRef: React.RefObject<BasemapAdapter | null>,
   isReady: boolean,
@@ -83,6 +83,8 @@ export function useThermalController(
   const lastFetchedHorizonRef = useRef<ProjectionHorizon | null>(null);
   const lastGlobalHorizonFamilyRef = useRef<string>('');
   const lastWeatherRef = useRef<RawWeatherGridPayload | null>(null);
+  /** When lastWeatherRef's forecast was fetched (epoch ms) */
+  const lastWeatherFetchedAtRef = useRef<number | null>(null);
   const lastGlobalWeatherRef = useRef<RawWeatherGridPayload | null>(null);
   const lastEnsembleRef = useRef<EnsembleSpreadGridPayload | null>(null);
   const lastClimateDeltaRef = useRef<ClimateDeltaGridPayload | null>(null);
@@ -310,11 +312,26 @@ export function useThermalController(
     }
   }
 
+  /** Drops the regional grid (e.g. no data for this view) and redraws without it. */
+  function clearDetailGrid() {
+    computedGridRef.current = null;
+    lastWeatherRef.current = null;
+    lastWeatherFetchedAtRef.current = null;
+    lastGridSpecRef.current = null;
+    lastEnsembleRef.current = null;
+    lastClimateDeltaRef.current = null;
+    pushFrameToAdapter(useMapStore.getState().hourIndex, false);
+  }
+
   function pushFrameToAdapter(frameHourIdx: number, allowShadowUpdate = true) {
     const adapter = adapterRef.current;
     const detailGrid = computedGridRef.current;
     const globalGrid = globalGridRef.current;
-    if (!adapter || (!detailGrid && !globalGrid)) return;
+    if (!adapter) return;
+    if (!detailGrid && !globalGrid) {
+      adapter.setThermalOverlay(null, null);
+      return;
+    }
 
     const state = useMapStore.getState();
     const makeOverlay = (g: ComputedThermalGrid) => {
@@ -464,12 +481,8 @@ export function useThermalController(
       dispatchGlobalWorkerCompute(gRes.payload);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (err instanceof RateLimitError || !lastGlobalWeatherRef.current) {
-        const fb = buildClimatologyFallbackGrid(gSpec, targetHorizon);
-        lastGlobalWeatherRef.current = fb;
-        lastGlobalHorizonFamilyRef.current = family;
-        dispatchGlobalWorkerCompute(fb);
-      }
+      // No live or previously fetched backdrop: draw none rather than an invented field.
+      // (The provider already returned the last good backdrop if it had one.)
     }
   }
 
@@ -534,12 +547,29 @@ export function useThermalController(
       lastGridSpecRef.current = gridSpec;
       lastFetchedHorizonRef.current = targetHorizon;
       lastWeatherRef.current = weatherRes.payload;
+      lastWeatherFetchedAtRef.current = weatherRes.staleFetchedAtMs ?? Date.now();
       lastEnsembleRef.current = null;
       lastClimateDeltaRef.current = null;
 
       // Immediately render fast deterministic + skill-decay thermal field
       dispatchWorkerCompute(weatherRes.payload, null, null);
-      state.setStatusFlags({ isFetchingWeather: false, isFallbackData: false });
+      if (weatherRes.staleFetchedAtMs !== undefined) {
+        state.setStatusFlags({
+          isFetchingWeather: false,
+          weatherDataStatus: 'cached',
+          weatherFetchedAtMs: weatherRes.staleFetchedAtMs,
+        });
+        state.showToast(
+          'warning',
+          `Open-Meteo unavailable — showing the forecast fetched at ${formatClock(weatherRes.staleFetchedAtMs)}`
+        );
+      } else {
+        state.setStatusFlags({
+          isFetchingWeather: false,
+          weatherDataStatus: 'live',
+          weatherFetchedAtMs: lastWeatherFetchedAtRef.current,
+        });
+      }
 
       if (targetHorizon === '2035' || targetHorizon === '2050') {
         void maybeFetchCmip6Delta(gridSpec, targetHorizon, weatherRes.payload, controller.signal);
@@ -559,38 +589,26 @@ export function useThermalController(
       if (err instanceof DOMException && err.name === 'AbortError') return;
       state.setStatusFlags({ isFetchingWeather: false });
 
-      if (err instanceof RateLimitError) {
-        if (lastWeatherRef.current && !horizonFamilyChanged) {
-          state.showToast('warning', 'Open-Meteo busy (429) — showing cached thermal grid');
-        } else {
-          const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
-          lastGridSpecRef.current = gridSpec;
-          lastFetchedHorizonRef.current = targetHorizon;
-          lastWeatherRef.current = fallbackPayload;
-          lastEnsembleRef.current = null;
-          lastClimateDeltaRef.current = null;
-          state.setStatusFlags({ isFallbackData: true });
-          dispatchWorkerCompute(fallbackPayload, null, null);
-          state.showToast(
-            'warning',
-            'Open-Meteo IP quota reached (429) — showing modeled climatology fallback'
-          );
-        }
-      } else if (!lastWeatherRef.current) {
-        const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
-        lastGridSpecRef.current = gridSpec;
-        lastFetchedHorizonRef.current = targetHorizon;
-        lastWeatherRef.current = fallbackPayload;
-        lastEnsembleRef.current = null;
-        lastClimateDeltaRef.current = null;
-        state.setStatusFlags({ isFallbackData: true });
-        dispatchWorkerCompute(fallbackPayload, null, null);
+      const reason =
+        err instanceof RateLimitError ? 'Open-Meteo is rate-limiting requests (429)' : 'Open-Meteo unavailable';
+
+      if (lastWeatherRef.current && !horizonFamilyChanged) {
+        // Keep the previously fetched (real) grid on screen, disclosed as cached
+        state.setStatusFlags({
+          weatherDataStatus: 'cached',
+          weatherFetchedAtMs: lastWeatherFetchedAtRef.current,
+        });
         state.showToast(
           'warning',
-          'Open-Meteo unavailable — showing modeled climatology fallback'
+          `${reason} — still showing the earlier forecast${
+            lastWeatherFetchedAtRef.current ? ` from ${formatClock(lastWeatherFetchedAtRef.current)}` : ''
+          }`
         );
       } else {
-        state.showToast('error', 'Unable to refresh weather grid — showing cached view');
+        // Nothing real to show for this view: clear the overlay instead of inventing a field
+        clearDetailGrid();
+        state.setStatusFlags({ weatherDataStatus: 'unavailable', weatherFetchedAtMs: null });
+        state.showToast('error', `${reason} — no weather data to show for this view`);
       }
     }
   }
@@ -973,41 +991,7 @@ export function useThermalController(
       useMapStore.getState().setInspected(preview);
     }
 
-    // Precision single-point Open-Meteo + Ensemble refinement (skip when IP is already in 429 fallback)
-    if (state.isFallbackData) {
-      const fb = buildClimatologyFallbackPoint(lngLat[1], lngLat[0], state.horizon);
-      const { timeline, uhiNow } = buildTimelineFromArrays(
-        fb.timestampsUtcMs,
-        fb.hourlyIsoUtc,
-        fb.taC,
-        fb.rhPct,
-        fb.v10Ms,
-        fb.ghiWm2,
-        fb.dniWm2,
-        fb.dhiWm2,
-        fb.cloudCoverPct
-      );
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-      const livability = computeLivabilityProfile(timeline, uhiNow, lngLat[1]);
-      useMapStore.getState().setInspected({
-        id: pinId,
-        name: displayName,
-        lngLat,
-        elevationM: Math.round(fb.elevationM),
-        isRefining: false,
-        isExactOpenMeteo: false,
-        morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
-        timeline,
-        advice,
-        livability,
-      });
-      return;
-    }
-
+    // Precision single-point Open-Meteo + Ensemble refinement
     pointAbortRef.current?.abort();
     const ptController = new AbortController();
     pointAbortRef.current = ptController;
@@ -1054,10 +1038,15 @@ export function useThermalController(
       };
       useMapStore.getState().setInspected(refined);
     } catch {
-      // Keep interpolated preview gracefully if point fetch aborts or fails
+      if (ptController.signal.aborted) return;
+      // Keep the preview interpolated from real grid data if there is one; never synthesize
       const cur = useMapStore.getState().inspected;
       if (cur && cur.id === pinId) {
         useMapStore.getState().setInspected({ ...cur, isRefining: false });
+      } else {
+        useMapStore
+          .getState()
+          .showToast('error', 'Open-Meteo unavailable — no forecast for this point');
       }
     }
   }

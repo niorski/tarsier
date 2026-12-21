@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { mockOpenMeteo } from './helpers/openMeteoMock';
 
 test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fetches, uncertainty scaling & inspector/compare flows', async ({
   page,
 }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
+  await mockOpenMeteo(page);
 
   let forecastRequestCount = 0;
   let forecastResponseCount = 0;

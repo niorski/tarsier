@@ -15,7 +15,8 @@ export const LegendHUD: React.FC = () => {
   const hoverReadout = useMapStore((s) => s.hoverReadout);
   const viewportZoom = useMapStore((s) => s.viewportZoom);
   const horizon = useMapStore((s) => s.horizon);
-  const isFallbackData = useMapStore((s) => s.isFallbackData);
+  const weatherDataStatus = useMapStore((s) => s.weatherDataStatus);
+  const weatherFetchedAtMs = useMapStore((s) => s.weatherFetchedAtMs);
   const usedCmip6 = useMapStore((s) => s.usedCmip6);
   const setAboutOpen = useMapStore((s) => s.setAboutOpen);
 
@@ -38,9 +39,18 @@ export const LegendHUD: React.FC = () => {
   const exposureLabel =
     exposureMode === 'shade' ? 'Shade preview' : resolutionLabel;
 
-  const sourceLine = isFallbackData
-    ? 'Climatology Fallback (Open-Meteo 429)'
-    : horizon === '2035' || horizon === '2050'
+  const fetchedClock =
+    weatherFetchedAtMs !== null
+      ? new Date(weatherFetchedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : null;
+  const dataNotice =
+    weatherDataStatus === 'unavailable'
+      ? 'No weather data for this view: Open-Meteo could not be reached.'
+      : weatherDataStatus === 'cached'
+      ? `Showing an earlier forecast${fetchedClock ? ` fetched at ${fetchedClock}` : ''}: Open-Meteo could not be reached.`
+      : null;
+
+  const sourceLine = horizon === '2035' || horizon === '2050'
     ? usedCmip6
       ? 'CMIP6 HighResMIP (EC-Earth3P • MRI)'
       : 'IPCC AR6 + Open-Meteo Baseline'
@@ -198,6 +208,17 @@ export const LegendHUD: React.FC = () => {
               ) : (
                 <p className="leading-relaxed opacity-85">{meta.description}</p>
               )}
+            </div>
+          )}
+
+          {dataNotice && (
+            <div
+              id="hc-data-status-notice"
+              data-status={weatherDataStatus}
+              className="mt-2 flex items-start gap-1.5 rounded-lg bg-rose-500/12 px-2 py-1.5 text-[10px] font-semibold text-rose-800 dark:text-rose-200"
+            >
+              <Info className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{dataNotice}</span>
             </div>
           )}
 
