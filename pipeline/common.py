@@ -6,13 +6,14 @@ Arrays inside the pipeline are kept NORTH-UP (row 0 = north) and flipped only wh
 """
 import math
 import os
+import tempfile
 from pathlib import Path
 
 import numpy as np
 from rasterio.transform import from_origin
 
 # Work directory (downloads, caches, intermediate arrays, previews). Never inside the repo.
-WORK = Path(os.environ.get("TARSIER_WORK", "/tmp/claude-0/s/141896732123/scratchpad/agent-a"))
+WORK = Path(os.environ.get("TARSIER_WORK", Path(tempfile.gettempdir()) / "tarsier-pipeline"))
 CACHE = WORK / "cache"
 OUT = Path(__file__).resolve().parent.parent / "public" / "data" / "metro-manila"
 for p in (CACHE, OUT):

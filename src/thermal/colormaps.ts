@@ -64,12 +64,12 @@ const HEAT_INDEX_STOPS: readonly ColorStop[] = [
 
 /** Satellite surface heat uses its own purple-to-yellow family so it never reads as a danger level. */
 const SURFACE_HEAT_STOPS: readonly ColorStop[] = [
-  { value: 26, rgb: [22, 18, 70] },
-  { value: 31, rgb: [84, 28, 122] },
-  { value: 35, rgb: [158, 47, 127] },
-  { value: 39, rgb: [222, 82, 103] },
-  { value: 43, rgb: [252, 150, 98] },
-  { value: 48, rgb: [252, 236, 174] },
+  { value: 0, rgb: [22, 18, 70] },
+  { value: 20, rgb: [84, 28, 122] },
+  { value: 40, rgb: [158, 47, 127] },
+  { value: 60, rgb: [222, 82, 103] },
+  { value: 80, rgb: [252, 150, 98] },
+  { value: 100, rgb: [252, 236, 174] },
 ];
 
 const AIR_TEMP_STOPS: readonly ColorStop[] = [

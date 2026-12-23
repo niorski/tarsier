@@ -17,8 +17,6 @@
  },
  "surfaceHeat": {
   "file": "surface-heat.binz",
-  "offsetC": 27.8,
-  "scaleC": 0.109,
   "sceneCount": 11,
   "firstYear": 2013,
   "lastYear": 2021,

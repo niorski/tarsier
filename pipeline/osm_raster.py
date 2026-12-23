@@ -27,6 +27,7 @@ SH, SW = C.HEIGHT * SS, C.WIDTH * SS
 ROAD_WIDTH_M = {"motorway": 22, "trunk": 18, "primary": 14, "secondary": 12, "tertiary": 10,
                 "minor": 7, "busway": 7, "raceway": 7, "service": 4}
 M_PER_GROUND_M = C.CELL / C.CELL_GROUND_M  # Mercator metres per ground metre at 14.55 N
+AIRFIELD_MARGIN_M = 150  # grass and shoulders around runways, taxiways and aprons (assumption)
 DEFAULT_HEIGHT = 5  # OpenMapTiles render_height when OSM has neither height nor levels
 
 
@@ -63,6 +64,7 @@ def main():
     bld = np.zeros((SH, SW), "uint16")   # 0 none, 1 building of unknown height, h+1 known height h
     road = np.zeros((SH, SW), "uint8")
     water = np.zeros((SH, SW), "uint8")
+    opened = np.zeros((SH, SW), "uint8")  # mapped as open on purpose: airfields and cemeteries
     st = dict(tiles=0, buildings=0, area_m2=0.0, known_area_m2=0.0, known_n=0, default_n=0)
     ground = 1.0 / M_PER_GROUND_M**2  # Mercator m2 -> ground m2
     for tx, ty in T.tiles():
@@ -122,6 +124,15 @@ def main():
                     continue
                 shapes.append((to_merc(shape(f["geometry"]), tx, ty, ext), 1))
             burn(shapes, r0, r1, c0, c1, "uint8", water)
+        shapes = []
+        for f in d.get("aeroway", {}).get("features", []):
+            if f["properties"].get("class") in ("runway", "taxiway", "apron"):
+                gm = to_merc(shape(f["geometry"]), tx, ty, d["aeroway"].get("extent", 4096))
+                shapes.append((gm.buffer(AIRFIELD_MARGIN_M * M_PER_GROUND_M), 1))
+        for f in d.get("landuse", {}).get("features", []):
+            if f["properties"].get("class") == "cemetery":
+                shapes.append((to_merc(shape(f["geometry"]), tx, ty, d["landuse"].get("extent", 4096)), 1))
+        burn(shapes, r0, r1, c0, c1, "uint8", opened)
 
     def block_mean(a):
         return a.reshape(C.HEIGHT, SS, C.WIDTH, SS).mean(axis=(1, 3), dtype="float32")
@@ -137,6 +148,7 @@ def main():
         impervious=block_mean((is_b | (road > 0)).astype("uint8")),
         road=block_mean(road),
         water=block_mean(water),
+        open_land=block_mean(opened),
         h_known_mean=np.where(n_known > 0, h_known_sum / np.maximum(n_known, 1), np.nan).astype("float32"),
         known_share=np.where(n_all > 0, n_known / np.maximum(n_all, 1), np.nan).astype("float32"),
     )

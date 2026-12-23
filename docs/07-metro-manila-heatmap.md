@@ -26,6 +26,11 @@ A third input, **satellite surface heat**, is a separate view. It is measured, d
 hour, and is ground and roof temperature, not what people feel. It never feeds the forecast layers
 until it has been calibrated.
 
+**Surface heat is shown as a rank, never in degrees.** Converting the satellite reading to a
+temperature needs the clarity of the air, which was not measured. Two plausible assumptions move the
+typical value from 42 °C to 51 °C, but move a cell's rank by a median of 0.6 points out of 100. So
+the value is the share (0–100 %) of the 17 cities' land that is cooler than the cell.
+
 ## Grid conventions
 - Bounds are outer cell **edges**; values are at cell **centres** (weather grids differ: nodes sit on
   the bounds).
@@ -40,7 +45,7 @@ Types and decoding: `src/data/metroManila.ts` (`MetroManilaManifest`).
 |---|---|
 | `manifest.json` | bounds, size, encodings, scene count and years, sources |
 | `land.binz` | gzip of 5 uint8 planes: building, impervious, vegetation, water (0–250 = 0–1), heightM |
-| `surface-heat.binz` | gzip of 1 uint8 plane: 0 = no data, else `offsetC + (v - 1) * scaleC` |
+| `surface-heat.binz` | gzip of 1 uint8 plane: 0 = no data, else rank % = `(v - 1) * 100 / 254` |
 | `cities.geojson` | 17 LGUs, properties `name` ("Quezon City", "Pateros") and `psgc`; simplified |
 
 Total download budget: 600 KB. Many users are on prepaid data.
@@ -71,11 +76,12 @@ overlay, fine overlay, natural features and roads as today, city outlines, label
 
 ## Store fields
 `mapView`, `showCityOutlines`, `fineStatus`, `surfaceHeatInfo`, `inspected.cityName`,
-`inspected.fine`, `inspected.surfaceHeatC`. Components only read and set these. The controller
+`inspected.fine`, `inspected.surfaceHeatRank`. Components only read and set these. The controller
 (`useThermalController.ts`) loads data, calls the solver, and pushes frames to the map.
 
 ## Wording rules
 - The default colour is heat index in PAGASA levels (`HEAT_INDEX_LEVELS`), shaded inside each level.
 - Neighbourhood detail is an **estimate from buildings, greenery and water**, not a measurement.
+- Surface heat is a rank ("hotter than 85% of Metro Manila"). Never show it in °C or °F.
 - Surface heat always says "Ground and roof temperature, not what you feel".
 - Tarsier is not an official PAGASA product. Do not imply it is.

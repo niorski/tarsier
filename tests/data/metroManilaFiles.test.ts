@@ -44,7 +44,7 @@ const landMean = (plane: Uint8Array, lat: number, lng: number) =>
   mean(patchIndices(land, lat, lng).map((i) => plane[i]! / LAND_FRACTION_SCALE));
 const heatMean = (lat: number, lng: number) => {
   const v = patchIndices(heat, lat, lng)
-    .map((i) => heat.valuesC[i]!)
+    .map((i) => heat.rankPct[i]!)
     .filter((x) => !Number.isNaN(x));
   expect(v.length).toBeGreaterThan(0);
   return mean(v);
@@ -145,14 +145,14 @@ describe('Metro Manila data files', () => {
     expect(over / land.building.length).toBeLessThan(0.001);
   });
 
-  it('keep surface heat in a sane range with almost no gaps on land', () => {
+  it('rank surface heat from 0 to 100 with almost no gaps on land', () => {
     let valid = 0;
     let landCells = 0;
     let landValid = 0;
     let min = Infinity;
     let max = -Infinity;
-    for (let i = 0; i < heat.valuesC.length; i++) {
-      const v = heat.valuesC[i]!;
+    for (let i = 0; i < heat.rankPct.length; i++) {
+      const v = heat.rankPct[i]!;
       const isLand = land.water[i]! < LAND_FRACTION_SCALE / 2;
       if (isLand) landCells++;
       if (Number.isNaN(v)) continue;
@@ -161,15 +161,15 @@ describe('Metro Manila data files', () => {
       min = Math.min(min, v);
       max = Math.max(max, v);
     }
-    expect(valid).toBeGreaterThan(heat.valuesC.length * 0.5);
+    expect(valid).toBeGreaterThan(heat.rankPct.length * 0.5);
     expect(landValid / landCells).toBeGreaterThan(0.99);
-    expect(min).toBeGreaterThan(20);
-    expect(max).toBeLessThan(65);
+    expect(min).toBe(0);
+    expect(max).toBe(100);
   });
 
   it('puts the cool and hot places where they belong', () => {
     // Greenery is cooler than dense neighbourhoods
-    expect(heatMean(...LA_MESA)).toBeLessThan(heatMean(...TONDO) - 5);
+    expect(heatMean(...LA_MESA)).toBeLessThan(heatMean(...TONDO) - 40);
     const green = (heatMean(...CIRCLE) + heatMean(...UP_DILIMAN)) / 2;
     expect(green).toBeLessThan(heatMean(...CUBAO));
     expect(green).toBeLessThan(heatMean(...DIVISORIA));

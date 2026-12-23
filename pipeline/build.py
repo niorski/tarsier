@@ -7,6 +7,8 @@ import gzip
 import json
 
 import numpy as np
+from rasterio import features
+from rasterio.warp import transform_geom
 
 import common as C
 import composite as K
@@ -15,6 +17,9 @@ import worldcover as W
 SCALE = 250  # land fractions are 0..250 for 0..1 (LAND_FRACTION_SCALE in src/thermal/fineTypes.ts)
 DEFAULT_HEIGHT = 5.0  # OpenMapTiles render_height when OSM has neither height nor levels
 KNOWN_SHARE_MIN = 0.2
+# A cell counts as "OSM has not mapped the buildings" when WorldCover says built-up but OSM is empty
+GAP_BUILT_MIN = 0.5
+GAP_BUILDING_MAX = 0.02
 
 
 def q(x):
@@ -27,6 +32,14 @@ def land_planes():
     veg_wc = sum(wc[k] for k in ("tree", "shrub", "grass", "crop", "wetland", "mangrove"))
     water = np.clip(np.maximum(wc["water"], osm["water"]), 0, 1)
     building = np.clip(osm["building"], 0, 1)
+    # Without this, unmapped neighbourhoods would look like empty paved land and read too cool. Use
+    # the usual building share per built-up area of mapped cells. Airfields and cemeteries stay open.
+    built = (wc["built"] >= GAP_BUILT_MIN) & (water < 0.5)
+    empty = built & (building < GAP_BUILDING_MAX)
+    gap = empty & (osm["open_land"] < 0.5)
+    ratio = float(np.median(building[built & ~empty] / wc["built"][built & ~empty]))
+    building = np.where(gap, np.minimum(ratio * wc["built"], 1 - water), building)
+    print(f"buildings estimated in {int(gap.sum())} cells, ratio {ratio:.2f}; {int((empty & ~gap).sum())} kept open")
     # Impervious = OSM buildings + roads (union), raised to WorldCover built-up where that is larger
     # (OSM is thin there), never above the non-water share, never below buildings.
     imperv = np.maximum(osm["impervious"], wc["built"])
@@ -44,17 +57,26 @@ def land_planes():
     return dict(building=b8, impervious=q(imperv), vegetation=q(veg), water=q(water), heightM=h8)
 
 
+def metro_mask():
+    """Cells whose centre is inside one of the 17 cities (needs cities.geojson)."""
+    fc = json.loads((C.OUT / "cities.geojson").read_text())
+    shapes = [(transform_geom("EPSG:4326", C.CRS, f["geometry"]), 1) for f in fc["features"]]
+    return features.rasterize(shapes, out_shape=(C.HEIGHT, C.WIDTH), transform=C.TRANSFORM, dtype="uint8") == 1
+
+
 def surface_heat():
     r = K.run(verbose=False)
     comp, land = r["comp"], r["land"]
     wc = W.load()
     comp = np.where(wc["water"] >= 0.5, np.nan, comp)  # offsets are fitted over land; no value on water
     ok = np.isfinite(comp)
-    lo, hi = float(np.nanmin(comp)), float(np.nanmax(comp))
-    offset = float(np.floor(lo * 10) / 10)
-    scale = float(np.ceil((hi - offset) / 254 * 1000) / 1000)
-    v = np.where(ok, 1 + np.rint((comp - offset) / scale), 0).astype("uint8")
-    return comp, v, offset, scale, r
+    # Rank, not degrees: the absolute level depends on an unmeasured air clarity (see README), the
+    # order of cells does not. Rank = share of the 17 cities' land cells that are cooler.
+    ref = np.sort(comp[ok & land & metro_mask()])
+    below = np.searchsorted(ref, comp, side="left") + np.searchsorted(ref, comp, side="right")
+    rank = np.clip(below / 2 / len(ref), 0, 1)
+    v = np.where(ok, 1 + np.rint(rank * 254), 0).astype("uint8")
+    return comp, v, r
 
 
 def gz(path, data):
@@ -67,7 +89,7 @@ def main():
     land_bytes = b"".join(np.flipud(planes[k]).tobytes() for k in
                           ("building", "impervious", "vegetation", "water", "heightM"))
     gz(C.OUT / "land.binz", land_bytes)
-    comp, v, offset, scale, r = surface_heat()
+    comp, v, r = surface_heat()
     gz(C.OUT / "surface-heat.binz", np.flipud(v).tobytes())
     dates = sorted(s["date"] for s in r["stats"])
     sel = [s for s in r["stats"]]
@@ -87,8 +109,6 @@ def main():
         },
         "surfaceHeat": {
             "file": "surface-heat.binz",
-            "offsetC": round(offset, 3),
-            "scaleC": round(scale, 4),
             "sceneCount": len(sel),
             "firstYear": int(dates[0][:4]),
             "lastYear": int(dates[-1][:4]),

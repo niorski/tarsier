@@ -40,13 +40,12 @@ def patch(a, lng, lat, half=2):
 
 def main():
     m, land, sh = load()
-    off, sc = m["surfaceHeat"]["offsetC"], m["surfaceHeat"]["scaleC"]
     # file rows are south-first: flip to north-up for the shared lat/lng helper
     land = land[:, ::-1]
     sh = sh[::-1]
-    heat = np.where(sh == 0, np.nan, off + (sh.astype("float32") - 1) * sc)
+    heat = np.where(sh == 0, np.nan, (sh.astype("float32") - 1) * 100 / 254)  # rank %
     names = ["building", "impervious", "vegetation", "water"]
-    print(f"{'spot':26s} heatC  bld  imp  veg  wat  hM(bld cells)")
+    print(f"{'spot':26s}  rank  bld  imp  veg  wat  hM(bld cells)")
     out = {}
     for k, (lat, lng) in SPOTS.items():
         row = [np.nanmean(patch(heat, lng, lat)) if np.isfinite(patch(heat, lng, lat)).any() else np.nan]
@@ -57,7 +56,7 @@ def main():
         print(f"{k:26s} {row[0]:6.1f} {fr[0]:.2f} {fr[1]:.2f} {fr[2]:.2f} {fr[3]:.2f} {hm:5.1f}")
     # previews
     fig, ax = plt.subplots(2, 3, figsize=(15, 17))
-    titles = ["building", "impervious", "vegetation", "water", "height (m)", "surface heat (C)"]
+    titles = ["building", "impervious", "vegetation", "water", "height (m)", "surface heat (rank %)"]
     data = [land[0] / 250, land[1] / 250, land[2] / 250, land[3] / 250, np.where(land[4] > 0, land[4], np.nan), heat]
     for a, t, d in zip(ax.ravel(), titles, data):
         kw = {}

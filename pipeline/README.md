@@ -61,7 +61,8 @@ Five uint8 planes (0-250 = 0-1; heightM in whole metres), each 259 x 501, row 0 
   one tagged tower does not stand for a whole cell. Where none is known the value is 5. 0 = no building.
 
 ### Surface heat (`surface-heat.binz`)
-One uint8 plane: 0 = no data, else `offsetC + (v - 1) * scaleC` (27.8 C, 0.109 C steps).
+One uint8 plane: 0 = no data, else rank % = `(v - 1) * 100 / 254`: the share of the 17 cities' land
+cells that are cooler than this cell. **It is a rank on purpose, not a temperature** (see Limits).
 
 1. For each acquisition (47 unique dates, March-May 2013-2021, newest processing kept) read only the
    Metro Manila window from the cloud-optimised GeoTIFFs.
@@ -82,6 +83,8 @@ One uint8 plane: 0 = no data, else `offsetC + (v - 1) * scaleC` (27.8 C, 0.109 C
    offsets are re-solved 6 times, and the result is shifted so the median offset is zero (a typical
    scene's level). At least 3 clear scenes per cell, otherwise no data. Nothing is filled. Open water
    (WorldCover water >= 50%) is no data, because offsets are fitted over land.
+7. Replace each value by its rank among the land cells of the 17 cities. The intermediate degrees
+   stay in the cache and are not published.
 
 Retained scenes: 2013-04-25, 2015-03-30, 2015-05-01, 2016-04-17, 2016-05-03, 2018-03-06, 2018-05-09,
 2019-03-25, 2019-04-26, 2021-05-01, 2021-05-17 (pass at about 10:16 local time).
@@ -90,12 +93,15 @@ Retained scenes: 2013-04-25, 2015-03-30, 2015-05-01, 2016-04-17, 2016-05-03, 201
 
 * **Surface heat is ground and roof temperature at about 10:15 on clear days, not air temperature or
   what people feel.** Landsat's thermal sensor is 100 m native, resampled to 30 m.
-* **Absolute level is uncertain by a few degrees.** Atmospheric inputs are climatology, the
-  coefficients are quoted from memory of the papers and could not be re-checked from the build
-  machine, and Collection 1 band 10 has residual stray-light error (up to about 2 K). Relative
-  patterns are much more reliable than absolute values. Sensitivity (2016-04-17): water vapour
-  3.5 / 4.5 / 5.5 g/cm2 gives open water 29.4 / 30.0 / 30.7 C and land median 40.4 / 42.1 / 44.2 C;
-  air temperature 28 / 30 / 32 C gives land median 43.2 / 42.1 / 41.0 C.
+* **Degrees are not published because they could not be verified.** The transmittance formula is
+  quoted from memory, was fitted for much drier air than Manila's, and is probably too high here.
+  Lowering transmittance from 0.625 to 0.42 (a plausible value for humid tropical air) moves the land
+  median from 42.4 to 51.2 C. Open water moves by under 2.5 C, so the water check cannot detect this.
+* **The rank barely depends on it.** Between those two transmittances a cell's rank moves by a median
+  of 0.6 points (99th percentile 3.3, maximum 4.0; correlation 0.999). To publish degrees later, check
+  the formula against Wang et al. (2015) and use measured water vapour for each scene.
+* Collection 1 band 10 has residual stray-light error (up to about 2 K), which can affect ranks of
+  cells with similar temperatures.
 * Cross-check: the split-window algorithm of Jimenez-Munoz et al. (2014) (bands 10 and 11) gave
   results 0.4 to 2.8 K warmer than the mono-window values on four scenes. It was not used because
   band 11 is less reliable in Collection 1 and the split window amplifies its error.
@@ -103,10 +109,11 @@ Retained scenes: 2013-04-25, 2015-03-30, 2015-05-01, 2016-04-17, 2016-05-03, 201
   27-32 C range, with the gate above applied.
 * Cloud masking is imperfect in humid air; 36 of 47 scenes failed the gate. Cells
   keep at least 3 scenes (median 8).
-* OSM footprints miss buildings in places. Where WorldCover built-up >= 50% (60,738 cells), OSM
-  buildings average 32% of the cell and are nearly empty (< 2%) in 7.8% of them; worst in Caloocan
-  (34% of its built-up cells), Pasay (17%, includes the airport), Valenzuela (14%). `building` is a
-  lower bound there; `impervious` uses WorldCover.
+* OSM footprints miss buildings in places. Where WorldCover built-up >= 50% (60,738 cells), OSM is
+  nearly empty (< 2%) in 7.8% of them; worst in Caloocan (34% of its built-up cells). Left alone,
+  those neighbourhoods would read up to about 2.7 C too cool in heat index. There `building` is
+  **estimated** as built-up share x 0.40 (the median ratio in mapped cells), height 5 m. Airfields and
+  cemeteries are left open. Partly mapped cells are not corrected, so `building` can still be low.
 * Only 8.7% of OSM building footprint area has a real height or level count; the rest uses the tile
   default. Heights are therefore a rough guide, good for towers, weak for low-rise.
 * City outlines are simplified with a 0.0002 degree (about 22 m) tolerance; the source has tiny

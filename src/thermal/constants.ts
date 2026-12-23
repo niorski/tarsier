@@ -310,10 +310,11 @@ export const SURFACE_HEAT_METADATA: ScalarMetadata = {
   name: 'Ground & Roof Heat (satellite)',
   shortName: 'Surface heat',
   group: 'urban',
-  unit: '°C',
-  domain: [26, 48],
-  ticks: [28, 32, 36, 40, 44],
-  description: 'How hot the ground and roofs were at mid-morning in the dry season, seen by satellite.',
+  unit: '%',
+  domain: [0, 100],
+  ticks: [0, 25, 50, 75, 100],
+  description:
+    'How hot the ground and roofs are compared with the rest of Metro Manila, seen by satellite on clear dry-season mornings.',
   disclaimer: 'Ground and roof temperature, not what you feel.',
 };
 
