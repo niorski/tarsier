@@ -5,11 +5,25 @@ import {
   isViewportInsideGridCore,
   type SnappedGridSpec,
 } from '../data/gridSnap';
+import {
+  findCityName,
+  loadMetroManila,
+  touchesMetroManila,
+  type MetroManilaData,
+} from '../data/metroManila';
 import { openMeteoProvider, RateLimitError } from '../data/openMeteoProvider';
-import type { BasemapAdapter, MapPin, ViewportBounds } from '../map/BasemapAdapter';
+import type {
+  BasemapAdapter,
+  MapPin,
+  ThermalGridOverlayInput,
+  ViewportBounds,
+} from '../map/BasemapAdapter';
 import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
+import { FineFrameLoader } from './fineFrameLoader';
 import { computeGoingOutAdvice } from '../thermal/advisory';
 import { METRIC_METADATA } from '../thermal/constants';
+import { explainFinePoint, fineMorphologyAt, sampleFine } from '../thermal/fine';
+import type { FineFrame } from '../thermal/fineTypes';
 import { computeAuxiliaryIndices } from '../thermal/indices';
 import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
 import {
@@ -33,11 +47,15 @@ import type {
 } from '../thermal/workerTypes';
 
 const VIEWPORT_DEBOUNCE_MS = 450;
+/** Below this zoom the metro is a dot, so its ~100 m detail is not loaded */
+const METRO_DETAIL_MIN_ZOOM = 8;
 
 function getContourLevelsForMetric(metricId: MetricId): number[] {
   switch (metricId) {
     case 'utci':
       return [-27, -13, 0, 9, 26, 32, 38, 46];
+    case 'heat_index':
+      return [27, 33, 42, 52];
     case 'uhi_delta':
       return [0, 1, 2, 3, 4];
     case 'mrt':
@@ -83,6 +101,15 @@ export function useThermalController(
   const computedGridRef = useRef<ComputedThermalGrid | null>(null);
   const globalGridRef = useRef<ComputedThermalGrid | null>(null);
   const lastShadowSignatureRef = useRef<string>('');
+  const metroDataRef = useRef<MetroManilaData | null>(null);
+  const fineLoaderRef = useRef<FineFrameLoader | null>(null);
+  fineLoaderRef.current ??= new FineFrameLoader(
+    () => workerRef.current,
+    () => {
+      pushFineOverlay();
+      if (lastPointerInfoRef.current) updateHoverFromPointer(lastPointerInfoRef.current);
+    }
+  );
 
   // Subscribe to store slices
   const theme = useMapStore((s) => s.theme);
@@ -97,6 +124,9 @@ export function useThermalController(
   const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const exposureMode = useMapStore((s) => s.exposureMode);
+  const mapView = useMapStore((s) => s.mapView);
+  const showCityOutlines = useMapStore((s) => s.showCityOutlines);
+  const fineStatus = useMapStore((s) => s.fineStatus);
   const horizon = useMapStore((s) => s.horizon);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const isPlaying = useMapStore((s) => s.isPlaying);
@@ -174,6 +204,17 @@ export function useThermalController(
     while (lng > 180) lng -= 360;
     const lat = info.lngLat[1];
 
+    if (s.mapView === 'surface_heat') {
+      const heat = metroDataRef.current?.surfaceHeat;
+      const value = heat ? sampleFine(heat, heat.valuesC, lng, lat) : null;
+      s.setHoverReadout(
+        value === null
+          ? null
+          : { lngLat: [lng, lat], point: info.point, value, utciC: NaN, uhiDeltaC: 0, missProbabilityPct: 0 }
+      );
+      return;
+    }
+
     // Prefer high-resolution regional grid; seamlessly fall back to global backdrop outside bounds
     let hit = computedGridRef.current
       ? sampleFromGrid(
@@ -202,11 +243,14 @@ export function useThermalController(
       return;
     }
 
+    const frame = visibleFineFrame();
+    const fineVal = frame ? sampleFine(frame, frame.values, lng, lat) : null;
+    const value = fineVal ?? hit.val;
     useMapStore.getState().setHoverReadout({
       lngLat: [lng, lat],
       point: info.point,
-      value: hit.val,
-      utciC: hit.utciVal,
+      value,
+      utciC: s.activeMetric === 'utci' ? value : hit.utciVal,
       uhiDeltaC: hit.uhiVal,
       missProbabilityPct: Math.round(hit.missVal),
     });
@@ -221,7 +265,15 @@ export function useThermalController(
       workerRef.current = worker;
       worker.onmessage = (ev: MessageEvent<ThermalWorkerResponse>) => {
         const msg = ev.data;
+        if (msg.type === 'fine-computed') {
+          fineLoaderRef.current?.handleFrame(msg.frame);
+          return;
+        }
         if (msg.type === 'error') {
+          if (fineLoaderRef.current?.handleError(msg.jobId)) {
+            useMapStore.setState({ fineStatus: 'error' });
+            return;
+          }
           useMapStore.getState().setStatusFlags({ isComputingWorker: false });
           return;
         }
@@ -244,6 +296,7 @@ export function useThermalController(
         console.warn('[Tarsier] Thermal Web Worker failed — switching to main-thread calculation');
         worker.terminate();
         workerRef.current = null;
+        fineLoaderRef.current?.handleWorkerLost();
         const pending = pendingWorkerReqRef.current;
         pendingWorkerReqRef.current = null;
         if (pending && pending.jobId === jobCounterRef.current) {
@@ -309,7 +362,100 @@ export function useThermalController(
     lastWeatherFetchedAtRef.current = null;
     lastGridSpecRef.current = null;
     lastEnsembleRef.current = null;
+    fineLoaderRef.current?.clear();
     pushFrameToAdapter(useMapStore.getState().hourIndex, false);
+  }
+
+  /** Neighbourhood frame matching the metric on screen (an older hour may show briefly). */
+  function visibleFineFrame(): FineFrame | null {
+    const frame = fineLoaderRef.current?.current ?? null;
+    return frame && frame.metric === useMapStore.getState().activeMetric ? frame : null;
+  }
+
+  function pushFineOverlay() {
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+    const state = useMapStore.getState();
+    const heat = metroDataRef.current?.surfaceHeat;
+    const look = {
+      missProbabilityPct: null,
+      colorblindSafe: state.colorblindSafe,
+      opacity: state.opacity,
+      showUncertaintyHatch: state.showUncertaintyHatch,
+    };
+    let overlay: ThermalGridOverlayInput | null = null;
+    if (state.mapView === 'surface_heat') {
+      if (heat) {
+        overlay = {
+          ...look,
+          bounds: heat.bounds,
+          width: heat.width,
+          height: heat.height,
+          values: heat.valuesC,
+          flagged: null,
+          metricId: 'surface_heat',
+          colorMode: 'continuous',
+        };
+      }
+    } else {
+      const frame = visibleFineFrame();
+      if (frame) {
+        overlay = {
+          ...look,
+          bounds: frame.bounds,
+          width: frame.width,
+          height: frame.height,
+          values: frame.values,
+          flagged: frame.flagged,
+          metricId: frame.metric,
+          colorMode: state.colorMode,
+        };
+      }
+    }
+    adapter.setFineOverlay(overlay);
+  }
+
+  /** Asks for the neighbourhood frame of the current hour and metric (no network). */
+  function requestFineFrame(hourIdx: number) {
+    const weather = lastWeatherRef.current;
+    const state = useMapStore.getState();
+    if (!weather || state.mapView !== 'feels_like' || state.fineStatus !== 'ready') return;
+    fineLoaderRef.current?.request({
+      weather,
+      hourIndex: Math.max(0, Math.min(weather.timestampsUtcMs.length - 1, hourIdx)),
+      metric: state.activeMetric,
+      uhiEnabled: state.uhiEnabled,
+      exposureMode: state.exposureMode,
+    });
+  }
+
+  /** Loads the static neighbourhood files the first time the view reaches Metro Manila. */
+  function ensureMetroData(vp: ViewportBounds) {
+    const inView =
+      vp.zoom >= METRO_DETAIL_MIN_ZOOM && touchesMetroManila(vp.west, vp.south, vp.east, vp.north);
+    const store = useMapStore;
+    if (!inView) {
+      store.setState({ fineStatus: 'outside' });
+      return;
+    }
+    if (metroDataRef.current) {
+      store.setState({ fineStatus: 'ready' });
+      return;
+    }
+    if (store.getState().fineStatus === 'loading') return;
+    store.setState({ fineStatus: 'loading' });
+    loadMetroManila().then(
+      (data) => {
+        metroDataRef.current = data;
+        fineLoaderRef.current?.setLand(data.land);
+        store.setState((st) => ({
+          surfaceHeatInfo: data.manifest.surfaceHeat,
+          // The view may have left Metro Manila while this was loading
+          fineStatus: st.fineStatus === 'loading' ? 'ready' : st.fineStatus,
+        }));
+      },
+      () => store.setState({ fineStatus: 'error' })
+    );
   }
 
   function pushFrameToAdapter(frameHourIdx: number, allowShadowUpdate = true) {
@@ -317,12 +463,15 @@ export function useThermalController(
     const detailGrid = computedGridRef.current;
     const globalGrid = globalGridRef.current;
     if (!adapter) return;
-    if (!detailGrid && !globalGrid) {
+    const state = useMapStore.getState();
+    requestFineFrame(frameHourIdx);
+    pushFineOverlay();
+    if (state.mapView === 'surface_heat' || (!detailGrid && !globalGrid)) {
       adapter.setThermalOverlay(null, null);
+      adapter.setContours(null, state.theme);
       return;
     }
 
-    const state = useMapStore.getState();
     const makeOverlay = (g: ComputedThermalGrid) => {
       const cellCount = g.width * g.height;
       const h = Math.max(0, Math.min(g.hoursCount - 1, frameHourIdx));
@@ -477,6 +626,7 @@ export function useThermalController(
 
     // Ensure seamless global backdrop is always loaded/cached for this horizon
     void ensureGlobalBackdrop(targetHorizon);
+    ensureMetroData(vp);
 
     // World-Locked stability fast path: if viewport is comfortably inside the inner core
     // of the current lattice tier AND horizon is unchanged, do ZERO refetching & ZERO shifts!
@@ -644,7 +794,16 @@ export function useThermalController(
     const rawWeather = lastWeatherRef.current;
     const state = useMapStore.getState();
 
-    const morphology = adapter
+    const metro = metroDataRef.current;
+    // Same land cell as the map, so the tapped number agrees with the colour under the finger
+    const landCell = metro ? fineMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
+    const cityName = metro ? findCityName(metro.cities, lngLat[0], lngLat[1]) : null;
+    const surfaceHeatC = metro
+      ? sampleFine(metro.surfaceHeat, metro.surfaceHeat.valuesC, lngLat[0], lngLat[1])
+      : null;
+    const morphology = landCell
+      ? landCell
+      : adapter
       ? adapter.sampleUrbanMorphologyAt(lngLat)
       : {
           buildingDensity: 0.1,
@@ -677,7 +836,7 @@ export function useThermalController(
     ): { timeline: HourlyThermalPoint[]; uhiNow: ReturnType<typeof computeUrbanHeatIsland> } => {
       const timeline: HourlyThermalPoint[] = [];
       let uhiNow = computeUrbanHeatIsland({
-        morphology: { ...morphology, svf: svfCombined },
+        morphology: landCell ?? { ...morphology, svf: svfCombined },
         taC: taArr[curHourIdx] ?? NaN,
         v10Ms: v10Arr[curHourIdx] ?? NaN,
         cloudCoverPct: cldArr[curHourIdx] ?? NaN,
@@ -704,7 +863,7 @@ export function useThermalController(
         const pointSvf = buildings.length > 0 ? pointRay.svf : morphology.svf;
 
         const uhi = computeUrbanHeatIsland({
-          morphology: { ...morphology, svf: pointSvf },
+          morphology: landCell ?? { ...morphology, svf: pointSvf },
           taC: taBase,
           v10Ms: v10,
           cloudCoverPct: cld,
@@ -863,9 +1022,9 @@ export function useThermalController(
         microclimate: micro,
         timeline,
         advice,
-        cityName: null,
+        cityName,
         fine: null,
-        surfaceHeatC: null,
+        surfaceHeatC,
       };
       useMapStore.getState().setInspected(preview);
     }
@@ -912,9 +1071,9 @@ export function useThermalController(
         microclimate: micro,
         timeline,
         advice,
-        cityName: null,
+        cityName,
         fine: null,
-        surfaceHeatC: null,
+        surfaceHeatC,
       };
       useMapStore.getState().setInspected(refined);
     } catch {
@@ -974,7 +1133,27 @@ export function useThermalController(
     if (lastPointerInfoRef.current) {
       updateHoverFromPointer(lastPointerInfoRef.current);
     }
-  }, [activeMetric, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
+  }, [activeMetric, mapView, fineStatus, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
+
+  // City outlines (re-applied after a style switch or adapter failover by the adapter's own replay)
+  useEffect(() => {
+    if (!isReady) return;
+    const cities = metroDataRef.current?.cities ?? null;
+    adapterRef.current?.setCityBoundaries(showCityOutlines ? cities : null, theme);
+  }, [isReady, mountVersion, showCityOutlines, theme, fineStatus]);
+
+  // Keep "why is it hotter here" in step with the selected hour
+  const inspectedId = inspected?.id;
+  const inspectedRefining = inspected?.isRefining;
+  useEffect(() => {
+    const metro = metroDataRef.current;
+    const weather = lastWeatherRef.current;
+    const cur = useMapStore.getState().inspected;
+    if (!cur || !metro || !weather) return;
+    const h = Math.max(0, Math.min(weather.timestampsUtcMs.length - 1, hourIndex));
+    const fine = explainFinePoint(metro.land, weather, h, cur.lngLat[0], cur.lngLat[1]);
+    useMapStore.getState().setInspected({ ...cur, fine });
+  }, [inspectedId, inspectedRefining, hourIndex, fineStatus]);
 
   // Re-run Web Worker locally when UHI or exposure changes (no API fetch)
   useEffect(() => {
@@ -1064,6 +1243,7 @@ export function useThermalController(
       lng: state.viewportCenter[0].toFixed(4),
       z: state.viewportZoom.toFixed(1),
       layer: activeMetric,
+      view: mapView === 'surface_heat' ? 'surface' : 'feels',
       h: String(hourIndex),
       horizon,
       '3d': is3D ? '1' : '0',
@@ -1071,7 +1251,7 @@ export function useThermalController(
       theme,
     });
     window.history.replaceState(null, '', `#${params.toString()}`);
-  }, [activeMetric, hourIndex, horizon, is3D, uhiEnabled, theme, inspected?.id]);
+  }, [activeMetric, mapView, hourIndex, horizon, is3D, uhiEnabled, theme, inspected?.id]);
 
   return { inspectCoordinate };
 }
