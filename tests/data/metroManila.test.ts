@@ -15,8 +15,6 @@ const manifest: MetroManilaManifest = {
   land: { file: 'land.binz', sources: [] },
   surfaceHeat: {
     file: 'surface-heat.binz',
-    offsetC: 20,
-    scaleC: 0.15,
     sceneCount: 9,
     firstYear: 2014,
     lastYear: 2021,
@@ -35,9 +33,11 @@ describe('Metro Manila neighbourhood data', () => {
   });
 
   it('decodes surface heat with 0 as no data', () => {
-    const heat = decodeSurfaceHeat(manifest, new Uint8Array([0, 101]));
-    expect(heat.valuesC[0]).toBeNaN();
-    expect(heat.valuesC[1]).toBeCloseTo(35, 4);
+    const heat = decodeSurfaceHeat({ ...manifest, width: 4 }, new Uint8Array([0, 1, 128, 255]));
+    expect(heat.rankPct[0]).toBeNaN();
+    expect(heat.rankPct[1]).toBe(0);
+    expect(heat.rankPct[2]).toBeCloseTo(50, 4);
+    expect(heat.rankPct[3]).toBe(100);
   });
 
   it('finds the city containing a point, honouring holes', () => {

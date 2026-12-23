@@ -29,9 +29,12 @@ export interface FineLandGrid extends FineGridSpec {
   heightM: Uint8Array;
 }
 
-/** Satellite land-surface temperature (°C); NaN where no clear observation exists. */
+/**
+ * Satellite ground and roof heat as a rank: the share (0..100 %) of Metro Manila's land that is
+ * cooler than the cell. NaN where no clear observation exists. Not degrees: see docs/07.
+ */
 export interface SurfaceHeatGrid extends FineGridSpec {
-  valuesC: Float32Array;
+  rankPct: Float32Array;
 }
 
 /** Sent once to the worker; later frame requests reuse it. */

@@ -172,7 +172,8 @@ export interface MetricMetadata {
   name: string;
   shortName: string;
   group: 'comfort' | 'urban' | 'atmospheric';
-  unit: '°C' | 'Δ°C';
+  /** '%' is only used by satellite surface heat, which is a rank */
+  unit: '°C' | 'Δ°C' | '%';
   domain: [number, number];
   ticks: number[];
   description: string;

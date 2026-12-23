@@ -47,7 +47,7 @@ export interface InspectedLocationData {
   /** Why this spot is hotter or cooler than the metro at the selected hour; null outside Metro Manila */
   fine: FinePointSummary | null;
   /** Satellite ground/roof temperature here (°C); null when there is none */
-  surfaceHeatC: number | null;
+  surfaceHeatRank: number | null;
 }
 
 export interface SavedCompareLocation {

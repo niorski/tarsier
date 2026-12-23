@@ -10,10 +10,8 @@ export interface MetroManilaManifest extends FineGridSpec {
     sources: string[];
   };
   surfaceHeat: {
-    /** Gzipped bytes: one uint8 plane; 0 = no data, else °C = offsetC + (value - 1) * scaleC */
+    /** Gzipped bytes: one uint8 plane; 0 = no data, else rank % = (value - 1) * 100 / 254 */
     file: string;
-    offsetC: number;
-    scaleC: number;
     sceneCount: number;
     firstYear: number;
     lastYear: number;
@@ -67,15 +65,14 @@ export function decodeLand(manifest: MetroManilaManifest, bytes: Uint8Array): Fi
 
 export function decodeSurfaceHeat(manifest: MetroManilaManifest, bytes: Uint8Array): SurfaceHeatGrid {
   const { bounds, width, height } = manifest;
-  const { offsetC, scaleC } = manifest.surfaceHeat;
   if (bytes.length !== width * height) {
     throw new Error(`Surface heat grid has ${bytes.length} bytes, expected ${width * height}`);
   }
-  const valuesC = new Float32Array(bytes.length);
+  const rankPct = new Float32Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) {
-    valuesC[i] = bytes[i] === 0 ? NaN : offsetC + (bytes[i]! - 1) * scaleC;
+    rankPct[i] = bytes[i] === 0 ? NaN : ((bytes[i]! - 1) * 100) / 254;
   }
-  return { bounds, width, height, valuesC };
+  return { bounds, width, height, rankPct };
 }
 
 function inRing(ring: number[][], lng: number, lat: number): boolean {

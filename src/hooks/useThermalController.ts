@@ -206,7 +206,7 @@ export function useThermalController(
 
     if (s.mapView === 'surface_heat') {
       const heat = metroDataRef.current?.surfaceHeat;
-      const value = heat ? sampleFine(heat, heat.valuesC, lng, lat) : null;
+      const value = heat ? sampleFine(heat, heat.rankPct, lng, lat) : null;
       s.setHoverReadout(
         value === null
           ? null
@@ -391,7 +391,7 @@ export function useThermalController(
           bounds: heat.bounds,
           width: heat.width,
           height: heat.height,
-          values: heat.valuesC,
+          values: heat.rankPct,
           flagged: null,
           metricId: 'surface_heat',
           colorMode: 'continuous',
@@ -799,8 +799,8 @@ export function useThermalController(
     const landCell = metro ? fineMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
     const landTypical = metro && landCell ? typicalLandCell(metro.land) : null;
     const cityName = metro ? findCityName(metro.cities, lngLat[0], lngLat[1]) : null;
-    const surfaceHeatC = metro
-      ? sampleFine(metro.surfaceHeat, metro.surfaceHeat.valuesC, lngLat[0], lngLat[1])
+    const surfaceHeatRank = metro
+      ? sampleFine(metro.surfaceHeat, metro.surfaceHeat.rankPct, lngLat[0], lngLat[1])
       : null;
     const morphology = landCell
       ? landCell
@@ -1037,7 +1037,7 @@ export function useThermalController(
         advice,
         cityName,
         fine: null,
-        surfaceHeatC,
+        surfaceHeatRank,
       };
       useMapStore.getState().setInspected(preview);
     }
@@ -1086,7 +1086,7 @@ export function useThermalController(
         advice,
         cityName,
         fine: null,
-        surfaceHeatC,
+        surfaceHeatRank,
       };
       useMapStore.getState().setInspected(refined);
     } catch {
