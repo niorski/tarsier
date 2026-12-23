@@ -15,10 +15,19 @@ import {
   X,
 } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
-import { buildColormapLUT, normalizeMetricValue } from '../thermal/colormaps';
+import { computeGoingOutAdvice } from '../thermal/advisory';
+import { scalarColor } from '../thermal/colormaps';
 import { classifyHeatIndex, describeUTCI } from '../thermal/constants';
 import type { ActivityRating, HourlyThermalPoint } from '../thermal/types';
-import { convertTempFromC, formatDeltaSize, formatHeatLevelRange, formatTemp, formatWind } from '../utils/format';
+import {
+  convertTempFromC,
+  formatDeltaSize,
+  formatFriendlyTime,
+  formatHeatIndex,
+  formatHeatLevelRange,
+  formatTemp,
+  formatWind,
+} from '../utils/format';
 import { COPY } from './copy';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
@@ -30,7 +39,8 @@ function readableTextOn(rgb: readonly [number, number, number]): string {
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
   const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
-  return lum > 0.3 ? '#0f172a' : '#ffffff';
+  // Slate text has a luminance of about 0.009; take the pair with the higher contrast ratio
+  return (lum + 0.05) / 0.059 > 1.05 / (lum + 0.05) ? '#0f172a' : '#ffffff';
 }
 
 function ratingBadgeClass(r: ActivityRating): string {
@@ -130,7 +140,7 @@ const UncertaintyFanSparkline: React.FC<{
   );
 };
 
-export const InspectorCard: React.FC = () => {
+const PlaceCard: React.FC = () => {
   const inspected = useMapStore((s) => s.inspected);
   const setInspected = useMapStore((s) => s.setInspected);
   const inspectorTab = useMapStore((s) => s.inspectorTab);
@@ -142,6 +152,8 @@ export const InspectorCard: React.FC = () => {
   const mapView = useMapStore((s) => s.mapView);
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
+  const uhiEnabled = useMapStore((s) => s.uhiEnabled);
+  const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
 
   // Level 3 is open for one place at a time; tapping a new place goes back to level 2.
@@ -167,7 +179,11 @@ export const InspectorCard: React.FC = () => {
   const level = classifyHeatIndex(pt.heatIndexC);
   const place = inspected.cityName ?? inspected.name;
   const subPlace = inspected.cityName && inspected.name !== inspected.cityName ? inspected.name : null;
-  const fine = inspected.fine;
+  // With the heat island effect off, the number on the card has no neighbourhood part to explain
+  const fine = uhiEnabled ? inspected.fine : null;
+  const advice = computeGoingOutAdvice(inspected.timeline, safeIdx, inspected.lngLat[0]);
+  const clock = (utcMs: number | null) =>
+    utcMs === null ? '—' : formatFriendlyTime(utcMs, inspected.lngLat[0], referenceNowUtcMs);
   const diff = fine ? fine.differenceC : 0;
   const direction: 'hotter' | 'cooler' | 'same' = !fine
     ? 'same'
@@ -189,9 +205,7 @@ export const InspectorCard: React.FC = () => {
     const rank = inspected.surfaceHeatRank;
     if (rank !== null && Number.isFinite(rank)) {
       groundRankPct = Math.round(rank);
-      const lut = buildColormapLUT('surface_heat', colorMode, colorblindSafe);
-      const o = Math.round(normalizeMetricValue('surface_heat', rank) * 255) * 4;
-      bigColor = [lut[o] ?? 0, lut[o + 1] ?? 0, lut[o + 2] ?? 0];
+      bigColor = scalarColor('surface_heat', rank, 'continuous', colorblindSafe);
       bigWord = COPY.card.groundRank(groundRankPct);
       bigNote = COPY.card.groundNote;
     } else {
@@ -200,7 +214,7 @@ export const InspectorCard: React.FC = () => {
   } else {
     bigValueC = Number.isFinite(pt.heatIndexC) ? pt.heatIndexC : null;
     if (level) {
-      bigColor = level.rgb;
+      bigColor = scalarColor('heat_index', pt.heatIndexC, colorMode, colorblindSafe);
       bigWord = level.label;
       bigRange = formatHeatLevelRange(level, tempUnit);
       bigNote = level.guidance;
@@ -209,7 +223,7 @@ export const InspectorCard: React.FC = () => {
     }
   }
 
-  const shadeDelta = inspected.advice.sunVsShadeDeltaC;
+  const shadeDelta = advice.sunVsShadeDeltaC;
   const shadeText =
     Number.isFinite(shadeDelta) && shadeDelta >= 1
       ? COPY.card.shadeCooler(formatDeltaSize(shadeDelta, tempUnit))
@@ -222,7 +236,7 @@ export const InspectorCard: React.FC = () => {
       ? COPY.card.whyCooler
       : COPY.card.whySame;
 
-  const sunShadeDeltaForBadge = pt.utciC - pt.utciShadeC;
+  const sunShadeDeltaForBadge = shadeDelta;
 
   return (
     <aside
@@ -270,7 +284,7 @@ export const InspectorCard: React.FC = () => {
                     ? `${groundRankPct}%`
                     : '—'
                   : bigValueC !== null
-                  ? formatTemp(bigValueC, tempUnit, 0)
+                  ? formatHeatIndex(bigValueC, tempUnit)
                   : '—'}
               </div>
               <div className="min-w-0">
@@ -288,7 +302,7 @@ export const InspectorCard: React.FC = () => {
 
             {isGround && !Number.isFinite(pt.heatIndexC) ? null : isGround ? (
               <p className="m-0 mt-1 text-xs text-[var(--hc-text-muted)]">
-                {COPY.card.heatIndexLabel} {formatTemp(pt.heatIndexC, tempUnit, 0)}
+                {COPY.card.heatIndexLabel} {formatHeatIndex(pt.heatIndexC, tempUnit)}
                 {level ? ` (${level.label})` : ''}
               </p>
             ) : null}
@@ -309,20 +323,20 @@ export const InspectorCard: React.FC = () => {
               <div className="hc-subtle-box rounded-xl px-2.5 py-1.5">
                 <div className="text-xs text-[var(--hc-text-muted)]">{COPY.card.bestTime}</div>
                 <div id="hc-card-best" className="font-bold">
-                  {inspected.advice.bestWindowLabel}
+                  {clock(advice.bestUtcMs)}
                 </div>
               </div>
               <div className="hc-subtle-box rounded-xl px-2.5 py-1.5">
                 <div className="text-xs text-[var(--hc-text-muted)]">{COPY.card.worstTime}</div>
                 <div id="hc-card-worst" className="font-bold">
-                  {inspected.advice.peakHazardLabel}
+                  {clock(advice.hottestUtcMs)}
                 </div>
               </div>
             </div>
 
-            {inspected.advice.reliabilityNote && (
+            {advice.reliabilityNote && (
               <div className="mt-2 rounded-lg bg-amber-500/15 px-2 py-1.5 text-xs text-amber-950 dark:text-amber-100">
-                {inspected.advice.reliabilityNote}
+                {advice.reliabilityNote}
               </div>
             )}
 
@@ -352,7 +366,9 @@ export const InspectorCard: React.FC = () => {
                       : COPY.why.similarSummary}
                   </p>
                   {fine.reasons.length === 0 ? (
-                    <p className="m-0 text-[var(--hc-text-muted)]">{COPY.why.noReasons}</p>
+                    <p className="m-0 text-[var(--hc-text-muted)]">
+                      {direction === 'same' ? COPY.why.noReasons : COPY.why.smallReasons}
+                    </p>
                   ) : (
                     <ul id="hc-why-reasons" className="m-0 list-none space-y-1.5 p-0">
                       {fine.reasons.map((r) => {
@@ -459,32 +475,32 @@ export const InspectorCard: React.FC = () => {
 
                       <div className="hc-subtle-box space-y-2 rounded-xl p-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold">{inspected.advice.headline}</span>
+                          <span className="font-bold">{advice.headline}</span>
                           {sunShadeDeltaForBadge >= 2 && (
                             <span className="font-mono-num shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-sky-900 dark:text-sky-200">
                               Shade −{formatDeltaSize(sunShadeDeltaForBadge, tempUnit)}
                             </span>
                           )}
                         </div>
-                        <p className="m-0 leading-relaxed">{inspected.advice.tip}</p>
+                        <p className="m-0 leading-relaxed">{advice.tip}</p>
                         <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-semibold">
-                          <div className={`rounded-lg py-1 ${ratingBadgeClass(inspected.advice.walkRating)}`}>
-                            Walk: {inspected.advice.walkRating}
+                          <div className={`rounded-lg py-1 ${ratingBadgeClass(advice.walkRating)}`}>
+                            Walk: {advice.walkRating}
                           </div>
-                          <div className={`rounded-lg py-1 ${ratingBadgeClass(inspected.advice.runRating)}`}>
-                            Run: {inspected.advice.runRating}
+                          <div className={`rounded-lg py-1 ${ratingBadgeClass(advice.runRating)}`}>
+                            Run: {advice.runRating}
                           </div>
-                          <div className={`rounded-lg py-1 ${ratingBadgeClass(inspected.advice.commuteRating)}`}>
-                            Commute: {inspected.advice.commuteRating}
+                          <div className={`rounded-lg py-1 ${ratingBadgeClass(advice.commuteRating)}`}>
+                            Commute: {advice.commuteRating}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-black/10 pt-1.5 dark:border-white/15">
                           <span>
-                            Best window: <strong>{inspected.advice.bestWindowLabel}</strong> (
-                            {formatTemp(inspected.advice.bestWindowUtciC, tempUnit, 1)})
+                            Best window: <strong>{clock(advice.bestUtcMs)}</strong> (
+                            {formatTemp(advice.bestWindowUtciC, tempUnit, 1)})
                           </span>
                           <span>
-                            Peak: <strong>{inspected.advice.peakHazardLabel}</strong>
+                            Peak: <strong>{clock(advice.hottestUtcMs)}</strong>
                           </span>
                         </div>
                       </div>
@@ -503,20 +519,25 @@ export const InspectorCard: React.FC = () => {
                       <div className="hc-subtle-box rounded-xl p-2.5">
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-[var(--hc-text-muted)]">Local Climate Zone</span>
-                          <span className="font-bold text-orange-900 dark:text-orange-200">{inspected.uhi.lczLabel}</span>
+                          <span className="font-bold text-orange-900 dark:text-orange-200">{pt.uhi.lczLabel}</span>
                         </div>
                         <div className="mt-2 flex items-baseline justify-between">
-                          <span>Total Air UHI Anomaly</span>
+                          <span>{COPY.details.cityWarmth}</span>
                           <span className="font-mono-num text-base font-bold">
-                            {formatTemp(inspected.uhi.totalAirDeltaC, tempUnit, 2, true)}
+                            {formatTemp(pt.uhi.totalAirDeltaC, tempUnit, 2, true)}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center justify-between">
-                          <span>3D Canyon Shadow Check</span>
+                        <p className="m-0 mt-0.5 text-[11px] leading-snug text-[var(--hc-text-muted)]">
+                          {COPY.details.cityWarmthNote}
+                        </p>
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span>{COPY.details.sunCheck}</span>
                           <span className="font-semibold">
-                            {inspected.microclimate.inBuildingShadow
-                              ? `In Shadow (${Math.round(inspected.microclimate.castingBuildingHeightM ?? 12)} m building)`
-                              : 'Open to Direct Sun'}
+                            {!(pt.ghiWm2 > 0)
+                              ? COPY.details.sunDown
+                              : pt.shadedByBuildingM !== null
+                              ? COPY.details.sunBlocked(Math.round(pt.shadedByBuildingM))
+                              : COPY.details.sunOpen}
                           </span>
                         </div>
                       </div>
@@ -547,7 +568,7 @@ export const InspectorCard: React.FC = () => {
                           {
                             icon: Sun,
                             label: 'Sky View Factor (SVF)',
-                            pct: Math.round(inspected.uhi.svfEffective * 100),
+                            pct: Math.round(pt.uhi.svfEffective * 100),
                             color: 'bg-amber-600',
                           },
                         ].map((bar) => (
@@ -572,19 +593,19 @@ export const InspectorCard: React.FC = () => {
                             <Wind className="h-3.5 w-3.5" aria-hidden="true" /> Wind Ventilation Damping
                           </span>
                           <span className="font-mono-num font-semibold">
-                            {Math.round(inspected.uhi.windDampingFactor * 100)}% retention
+                            {Math.round(pt.uhi.windDampingFactor * 100)}% retention
                           </span>
                         </div>
                         <div className="flex justify-between">
                           <span>Canopy Heat Storage</span>
                           <span className="font-mono-num font-semibold">
-                            +{formatDeltaSize(inspected.uhi.canopyDeltaC, tempUnit, 2)}
+                            +{formatDeltaSize(pt.uhi.canopyDeltaC, tempUnit, 2)}
                           </span>
                         </div>
                         <div className="flex justify-between">
                           <span>Park + Water Cooling Offset</span>
                           <span className="font-mono-num font-semibold text-emerald-900 dark:text-emerald-300">
-                            −{formatDeltaSize(inspected.uhi.parkCoolingC + inspected.uhi.waterCoolingC, tempUnit, 2)}
+                            −{formatDeltaSize(pt.uhi.parkCoolingC + pt.uhi.waterCoolingC, tempUnit, 2)}
                           </span>
                         </div>
                       </div>
@@ -597,5 +618,41 @@ export const InspectorCard: React.FC = () => {
         </div>
       </div>
     </aside>
+  );
+};
+
+export const InspectorCard: React.FC = () => {
+  const inspected = useMapStore((s) => s.inspected);
+  const mapView = useMapStore((s) => s.mapView);
+  const id = inspected?.id;
+  const [spoken, setSpoken] = useState('');
+  // Say the result once per place; the slider would otherwise make a screen reader talk nonstop
+  useEffect(() => {
+    const { inspected: at, hourIndex, tempUnit } = useMapStore.getState();
+    if (!at) {
+      setSpoken('');
+      return;
+    }
+    const pt = at.timeline[Math.min(hourIndex, at.timeline.length - 1)];
+    const level = pt ? classifyHeatIndex(pt.heatIndexC) : null;
+    const rank = at.surfaceHeatRank;
+    const value =
+      mapView === 'surface_heat'
+        ? rank === null
+          ? COPY.card.groundNoData
+          : COPY.card.groundRank(Math.round(rank))
+        : pt && level
+        ? `${COPY.card.heatIndexLabel} ${formatHeatIndex(pt.heatIndexC, tempUnit)}, ${level.label}`
+        : COPY.card.noValue;
+    setSpoken(`${at.cityName ?? at.name}. ${value}`);
+  }, [id, mapView]);
+
+  return (
+    <>
+      <p className="sr-only" role="status">
+        {spoken}
+      </p>
+      <PlaceCard />
+    </>
   );
 };

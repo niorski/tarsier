@@ -5,13 +5,10 @@ import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
   ColorRenderMode,
   ExposureMode,
-  GoingOutAdvice,
   HourlyThermalPoint,
   MetricId,
-  MicroclimateRayResult,
   ProjectionHorizon,
   TemperatureUnit,
-  UHIDecomposition,
   UncertaintyResult,
   UrbanMorphologyCell,
   WindUnit,
@@ -38,15 +35,12 @@ export interface InspectedLocationData {
   isRefining: boolean;
   isExactOpenMeteo: boolean;
   morphology: UrbanMorphologyCell;
-  uhi: UHIDecomposition;
-  microclimate: MicroclimateRayResult;
   timeline: HourlyThermalPoint[];
-  advice: GoingOutAdvice;
   /** Metro Manila city containing the point, if any */
   cityName: string | null;
   /** Why this spot is hotter or cooler than the metro at the selected hour; null outside Metro Manila */
   fine: FinePointSummary | null;
-  /** Satellite ground/roof temperature here (°C); null when there is none */
+  /** Share of Metro Manila's land with cooler ground (0..100 %), from satellite; null when there is none */
   surfaceHeatRank: number | null;
 }
 
@@ -56,12 +50,11 @@ export interface SavedCompareLocation {
   name: string;
   lngLat: [number, number];
   elevationM: number;
-  utciPeakC: number;
-  utciMinC: number;
-  nightRecoveryMeanC: number;
-  uhiDeltaC: number;
-  dewPointMeanC: number;
-  missProbabilityPct: number;
+  /** Heat index over the forecast range */
+  hottestC: number;
+  coolestC: number;
+  nightMeanC: number;
+  surfaceHeatRank: number | null;
 }
 
 export interface ToastNotice {
@@ -75,7 +68,8 @@ interface InitialUrlParams {
   lng: number;
   zoom: number;
   metric: MetricId;
-  hourIndex: number;
+  /** Hour a shared link was made for */
+  linkedUtcMs: number;
   horizon: ProjectionHorizon;
   is3D: boolean;
   uhiEnabled: boolean;
@@ -111,8 +105,8 @@ function parseInitialHash(): Partial<InitialUrlParams> {
   ];
   if (layer && validMetrics.includes(layer)) out.metric = layer;
 
-  const h = Number(sp.get('h'));
-  if (Number.isFinite(h) && h >= 0) out.hourIndex = Math.floor(h);
+  const t = Date.parse(`${sp.get('t') ?? ''}:00:00Z`);
+  if (Number.isFinite(t)) out.linkedUtcMs = t;
 
   const horizon = sp.get('horizon') as ProjectionHorizon | null;
   if (horizon && ['48h', '7d', '14d'].includes(horizon)) {
@@ -173,6 +167,8 @@ export interface MapStoreState {
   // Time & projection horizon
   horizon: ProjectionHorizon;
   hourIndex: number;
+  /** Hour asked for by a shared link; ignored once it is in the past */
+  linkedUtcMs: number | null;
   hoursCount: number;
   hourlyIsoUtc: string[];
   timestampsUtcMs: number[];
@@ -285,7 +281,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   windUnit: 'ms',
 
   horizon: hashInit.horizon ?? '48h',
-  hourIndex: hashInit.hourIndex ?? 0,
+  hourIndex: 0,
+  linkedUtcMs: hashInit.linkedUtcMs ?? null,
   hoursCount: 48,
   hourlyIsoUtc: [],
   timestampsUtcMs: [],
@@ -384,26 +381,10 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
     const usedSlots = new Set(compareLocations.map((c) => c.slotLabel));
     const freeSlot = slots.find((sl) => !usedSlots.has(sl));
 
-    const utcis = inspected.timeline.map((p) => p.utciC);
-    const utciPeakC = utcis.length > 0 ? Math.max(...utcis) : 25;
-    const utciMinC = utcis.length > 0 ? Math.min(...utcis) : 18;
-    const dewMean =
-      inspected.timeline.length > 0
-        ? inspected.timeline.reduce((a, b) => a + b.dewPointC, 0) / inspected.timeline.length
-        : 16;
-    const meanMiss =
-      inspected.timeline.length > 0
-        ? Math.round(
-            inspected.timeline.reduce((a, b) => a + b.uncertainty.missProbabilityPct, 0) /
-              inspected.timeline.length
-          )
-        : 18;
-
-    const nightPoints = inspected.timeline.filter((p) => p.ghiWm2 < 15);
-    const nightMeanC =
-      nightPoints.length > 0
-        ? nightPoints.reduce((a, b) => a + b.utciC, 0) / nightPoints.length
-        : utciMinC;
+    const byHour = inspected.timeline.filter((p) => Number.isFinite(p.heatIndexC));
+    const values = byHour.map((p) => p.heatIndexC);
+    const nights = byHour.filter((p) => p.ghiWm2 < 15).map((p) => p.heatIndexC);
+    const name = inspected.cityName ? `${inspected.cityName} (${inspected.name})` : inspected.name;
 
     const nextList = [...compareLocations];
     if (!freeSlot && nextList.length >= 3) {
@@ -413,15 +394,13 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
     const entry: SavedCompareLocation = {
       id: inspected.id,
       slotLabel: reassignedSlot,
-      name: inspected.name,
+      name,
       lngLat: inspected.lngLat,
       elevationM: inspected.elevationM,
-      utciPeakC,
-      utciMinC,
-      nightRecoveryMeanC: nightMeanC,
-      uhiDeltaC: inspected.uhi.totalAirDeltaC,
-      dewPointMeanC: dewMean,
-      missProbabilityPct: meanMiss,
+      hottestC: values.length ? Math.max(...values) : NaN,
+      coolestC: values.length ? Math.min(...values) : NaN,
+      nightMeanC: nights.length ? nights.reduce((a, b) => a + b, 0) / nights.length : NaN,
+      surfaceHeatRank: inspected.surfaceHeatRank,
     };
     nextList.push(entry);
     // Keep canonical slot letters A, B, C
@@ -435,7 +414,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       toast: {
         id: Date.now(),
         kind: 'info',
-        message: `Pinned "${inspected.name}" as Slot ${normalized[normalized.length - 1]!.slotLabel} for comparison`,
+        message: `Saved ${name} to compare`,
       },
     });
   },

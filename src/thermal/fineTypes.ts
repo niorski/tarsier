@@ -66,7 +66,9 @@ export interface FineFrame extends FineGridSpec {
 
 export type FineReasonCode =
   | 'dense_buildings'
+  | 'fewer_buildings'
   | 'pavement'
+  | 'less_pavement'
   | 'little_greenery'
   | 'green_space'
   | 'near_water';

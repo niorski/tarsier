@@ -1,4 +1,4 @@
-import { buildColormapLUT } from '../thermal/colormaps';
+import { buildColormapLUT, LUT_SIZE } from '../thermal/colormaps';
 import { scalarMetadata } from '../thermal/constants';
 import {
   latToMercatorY,
@@ -710,7 +710,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
 
   /**
    * Renders the Mercator-uniform scalar thermal field into a reusable offscreen
-   * canvas using Catmull-Rom bicubic interpolation + 256-entry colormap LUT +
+   * canvas using Catmull-Rom bicubic interpolation + colormap LUT +
    * diagonal uncertainty hatching (identical scientific pipeline to WebGL layer).
    */
   private buildThermalCanvas(
@@ -824,7 +824,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         }
 
         const norm = Math.max(0, Math.min(1, (val - minVal) / span));
-        const lutIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 4;
+        const lutIdx = Math.round(norm * (LUT_SIZE - 1)) * 4;
         let r = lut[lutIdx]!;
         let g = lut[lutIdx + 1]!;
         let b = lut[lutIdx + 2]!;

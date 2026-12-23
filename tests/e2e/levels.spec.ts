@@ -135,7 +135,7 @@ test.describe("Three levels of detail", () => {
     // Ranges follow the unit setting
     await page.click("#hc-unit-f");
     await expect(legend).toContainText("91–106°F");
-    await expect(legend).toContainText("81–90°F");
+    await expect(legend).toContainText("80–90°F");
     await page.click("#hc-unit-c");
     await expect(legend).toContainText("33–41°C");
 
@@ -392,4 +392,110 @@ test.describe("Layout without overlaps", () => {
       });
     });
   }
+});
+
+test.describe("The card and the map stay in step", () => {
+  // The offline worker fetches data files itself, out of reach of page.route
+  test.use({ serviceWorkers: "block" });
+
+  const setHour = (page: Page, value: number) =>
+    page.locator("#hc-time-panel input[type=range]").evaluate((el, v) => {
+      const input = el as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(v));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, value);
+  const tap = async (page: Page, x = 700, y = 420) => {
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    await expect(page.locator("#hc-inspector-card")).toBeVisible();
+    await page.waitForTimeout(400);
+  };
+  /** Heat index shown under the pointer, rounded like the card */
+  const hovered = async (page: Page) => {
+    await page.mouse.move(690, 410);
+    await page.mouse.move(700, 420);
+    await page.waitForTimeout(250);
+    const text = (await page.locator("#hc-hover-tooltip").textContent()) ?? "";
+    return Number(text.match(/-?\d+\.\d/)![0]);
+  };
+  const cardValue = async (page: Page) =>
+    Number(((await page.locator("#hc-card-value").textContent()) ?? "").match(/-?\d+/)![0]);
+
+  test("moving the slider updates everything on an open card", async ({ page }) => {
+    await loadMap(page);
+    await setHour(page, 12);
+    await tap(page);
+    await setHour(page, 26);
+    await page.waitForTimeout(500);
+    const moved = await page.locator("#hc-inspector-card").innerText();
+    await page.locator("#hc-close-inspector-btn").click();
+    await tap(page);
+    expect(moved).toBe(await page.locator("#hc-inspector-card").innerText());
+  });
+
+  test("a longer forecast range keeps the open card and the map equal", async ({ page }) => {
+    await loadMap(page);
+    await tap(page);
+    await page.click("#hc-options-btn");
+    await page.getByRole("button", { name: /14d/ }).click();
+    await expect(page.getByText("Syncing…")).toHaveCount(0, { timeout: 12_000 });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(1200);
+    expect(Math.abs((await hovered(page)) - (await cardValue(page)))).toBeLessThanOrEqual(0.6);
+  });
+
+  test("zooming out never leaves an old hour painted over Manila", async ({ page }) => {
+    await loadMap(page, "/#lat=14.5995&lng=120.9842&z=8.4");
+    await setHour(page, 12);
+    await expect(page.locator("#hc-fine-status")).toHaveAttribute("data-status", "ready");
+    await page.mouse.move(720, 450);
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 240);
+    await expect(page.locator("#hc-fine-status")).toHaveAttribute("data-status", "outside", { timeout: 10_000 });
+    const read = async (hour: number) => {
+      await setHour(page, hour);
+      await page.waitForTimeout(400);
+      return page.locator("#hc-hover-tooltip").textContent();
+    };
+    await page.mouse.move(721, 451);
+    expect(await read(12)).not.toBe(await read(20));
+  });
+
+  test("the space bar presses the focused button instead of starting playback", async ({ page }) => {
+    await loadMap(page);
+    await page.locator("#hc-options-btn").focus();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#hc-options-panel")).toBeVisible();
+    await expect(page.locator("#hc-play-btn")).toHaveAttribute("aria-label", /Play/);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#hc-options-btn")).toBeFocused();
+  });
+
+  test("a tap made before the land file arrives is completed when it does", async ({ page }) => {
+    let release = () => {};
+    const tapped = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/data/metro-manila/land.binz", async (route) => {
+      await tapped;
+      await route.continue();
+    });
+    const { requestCount } = await loadMap(page);
+    await expect(page.locator("#hc-fine-status")).toHaveAttribute("data-status", "loading");
+    const before = requestCount();
+    await tap(page);
+    release();
+    await expect(page.locator("#hc-fine-status")).toHaveAttribute("data-status", "ready", { timeout: 10_000 });
+    await expect(page.locator("#hc-inspector-place")).not.toContainText("°");
+    expect(requestCount()).toBe(before);
+  });
+
+  test("a shared link opens at its hour, and follows the map", async ({ page }) => {
+    const t = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 13);
+    await loadMap(page, `${START}&t=${t}`);
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toContain(`t=${t}`);
+    await page.mouse.move(640, 360);
+    await page.mouse.down();
+    await page.mouse.move(500, 300, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => window.location.hash)).not.toContain("lng=120.9842");
+  });
 });

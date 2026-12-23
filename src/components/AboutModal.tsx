@@ -188,19 +188,22 @@ export const AboutModal: React.FC = () => {
                 </div>
                 <p className="m-0 mt-0.5 opacity-90">
                   Street map and building shapes from OpenStreetMap contributors, served by
-                  OpenFreeMap. Backup map tiles come from CARTO and Esri.
+                  OpenFreeMap. Backup map tiles come from CARTO and Esri. Our land grid is partly built
+                  from this data, so it is shared under the same Open Database License (ODbL).
                 </p>
               </li>
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
                   <span>Trees, grass, pavement and water</span>
                   <a href="https://esa-worldcover.org/" target="_blank" rel="noreferrer" className={LINK}>
-                    ESA WorldCover <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    ESA WorldCover 2021 (CC BY 4.0) <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
                 <p className="m-0 mt-0.5 opacity-90">
                   A land cover map from the European Space Agency, used together with OpenStreetMap
-                  buildings to estimate neighbourhood differences.
+                  buildings to estimate neighbourhood differences. © ESA WorldCover project 2021 /
+                  Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+                  consortium.
                 </p>
               </li>
               <li className="hc-subtle-box rounded-lg p-3">
@@ -211,19 +214,21 @@ export const AboutModal: React.FC = () => {
                   </a>
                 </div>
                 <p className="m-0 mt-0.5 opacity-90">
-                  Surface temperature from Landsat 8 satellite images, averaged over many clear
-                  mornings in the dry season.
+                  Shows which ground and roofs run hotter than others, never degrees. It is the middle
+                  value of 11 clear dry-season mornings seen by Landsat 8 from 2013 to 2021. Data
+                  courtesy of the U.S. Geological Survey.
                 </p>
               </li>
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
                   <span>City boundaries</span>
-                  <a href="https://psa.gov.ph/classification/psgc" target="_blank" rel="noreferrer" className={LINK}>
-                    PSGC, Philippine Statistics Authority <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  <a href="https://data.humdata.org/dataset/cod-ab-phl" target="_blank" rel="noreferrer" className={LINK}>
+                    NAMRIA and PSA, through OCHA <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
                 <p className="m-0 mt-0.5 opacity-90">
-                  Outlines of the 17 cities and municipalities of Metro Manila, used for place names.
+                  Outlines of the 17 cities and municipalities of Metro Manila, used for place names,
+                  prepared by faeldon/philippines-json-maps from OCHA&rsquo;s common boundaries.
                 </p>
               </li>
             </ul>

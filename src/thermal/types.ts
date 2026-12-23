@@ -141,23 +141,29 @@ export interface HourlyThermalPoint {
   cloudCoverPct: number;
   tmrtC: number;
   utciC: number;
+  /** Full sun (less any building shadow) and full shade, whatever exposure is selected */
+  utciSunC: number;
   utciShadeC: number;
+  /** Height of the building shading this spot; null in direct sun or at night */
+  shadedByBuildingM: number | null;
   heatIndexC: number;
   apparentTempC: number;
   wetBulbC: number;
   wbgtC: number;
   dewPointC: number;
   uhiDeltaC: number;
+  uhi: UHIDecomposition;
   uncertainty: UncertaintyResult;
 }
 
 export type ActivityRating = 'Ideal' | 'Caution' | 'Avoid';
 
 export interface GoingOutAdvice {
-  bestWindowLabel: string;
+  /** Most comfortable waking hour within a full day of the selected hour; null without a forecast */
+  bestUtcMs: number | null;
   bestWindowUtciC: number;
-  peakHazardLabel: string;
-  peakHazardUtciC: number;
+  /** Hour with the highest heat index in the same day-long window */
+  hottestUtcMs: number | null;
   walkRating: ActivityRating;
   runRating: ActivityRating;
   commuteRating: ActivityRating;

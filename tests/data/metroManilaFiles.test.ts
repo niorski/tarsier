@@ -10,6 +10,8 @@ import {
   METRO_MANILA_BOUNDS,
   type MetroManilaManifest,
 } from '../../src/data/metroManila';
+import { explainFinePointDetailed } from '../../src/thermal/fine';
+import type { RawWeatherGridPayload } from '../../src/thermal/workerTypes';
 import { LAND_FRACTION_SCALE, type FineGridSpec } from '../../src/thermal/fineTypes';
 import type { CityBoundaryCollection } from '../../src/map/BasemapAdapter';
 
@@ -183,5 +185,44 @@ describe('Metro Manila data files', () => {
     expect(landMean(land.building, ...TONDO)).toBeGreaterThan(0.4);
     expect(landMean(land.impervious, ...TONDO)).toBeGreaterThan(0.8);
     expect(heightMean(...MAKATI)).toBeGreaterThan(heightMean(...TONDO) + 10);
+  });
+});
+
+describe('reasons shown on the card', () => {
+  it('point the same way as the difference they explain, all over Metro Manila', () => {
+    const [w, south, e, n] = land.bounds;
+    const four = (v: number) => new Float32Array(4).fill(v);
+    // Manila at 2 PM and at 10 PM
+    const cases = [
+      { utcH: 6, ta: 33.6, wind: 2.8, ghi: 780 },
+      { utcH: 14, ta: 29, wind: 1.6, ghi: 0 },
+    ];
+    let checked = 0;
+    let opposite = 0;
+    let silent = 0;
+    for (const c of cases) {
+      const weather = {
+        bounds: [w - 0.1, south - 0.1, e + 0.1, n + 0.1],
+        width: 2,
+        height: 2,
+        timestampsUtcMs: new Float64Array([Date.UTC(2026, 3, 20, c.utcH)]),
+        taC: four(c.ta), rhPct: four(60), v10Ms: four(c.wind), cloudCoverPct: four(20),
+        ghiWm2: four(c.ghi), dniWm2: four(c.ghi * 0.75), dhiWm2: four(c.ghi * 0.2),
+      } as unknown as RawWeatherGridPayload;
+      for (let lat = south + 0.004; lat < n; lat += 0.008) {
+        for (let lng = w + 0.004; lng < e; lng += 0.008) {
+          if (!findCityName(cities, lng, lat)) continue;
+          const d = explainFinePointDetailed(land, weather, 0, lng, lat)!;
+          checked++;
+          if (Math.abs(d.differenceC) < 0.1) continue;
+          const sum = d.reasons.reduce((a, r) => a + r.effectC, 0);
+          if (d.reasons.length === 0) silent++;
+          else if (Math.sign(sum) !== Math.sign(d.differenceC)) opposite++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(opposite / checked).toBeLessThan(0.005);
+    expect(silent / checked).toBeLessThan(0.01);
   });
 });

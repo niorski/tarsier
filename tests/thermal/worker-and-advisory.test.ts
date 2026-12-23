@@ -139,13 +139,16 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
         cloudCoverPct: 20,
         tmrtC: 45,
         utciC,
+        utciSunC: utciC,
         utciShadeC: utciC - 6,
-        heatIndexC: 33,
+        shadedByBuildingM: null,
+        heatIndexC: h === 6 ? 41 : 33,
         apparentTempC: 30,
         wetBulbC: 24,
         wbgtC: 28,
         dewPointC: 21,
         uhiDeltaC: uhi.totalAirDeltaC,
+        uhi,
         uncertainty: {
           sigmaC: 1.2,
           sigmaObsC: 0.7,
@@ -164,12 +167,19 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
       };
     });
 
-    const advice = computeGoingOutAdvice(timeline, 12, 121.0, 6.0);
+    const advice = computeGoingOutAdvice(timeline, 12, 121.0);
     expect(advice.runRating).toBe('Avoid');
     expect(advice.sunVsShadeDeltaC).toBe(6.0);
     expect(advice.bestWindowUtciC).toBe(24);
-    // Never recommends the middle of the night, and says the time in plain words
-    expect(advice.bestWindowLabel).toMatch(/^([5-9]|1[0-2]) AM$|^(12|[1-9]) PM$/);
-    expect(advice.peakHazardLabel).toMatch(/^\d{1,2} (AM|PM)$/);
+    // Never recommends the middle of the night
+    const manilaHour = new Date(advice.bestUtcMs! + 8 * 3_600_000).getUTCHours();
+    expect(manilaHour).toBeGreaterThanOrEqual(5);
+    expect(manilaHour).toBeLessThanOrEqual(21);
+    // Near the end of the data it still looks at a full day, not only the hours that are left
+    expect(computeGoingOutAdvice(timeline, 23, 121.0).hottestUtcMs).toBe(Date.UTC(2026, 5, 21, 6));
+
+    // Shade advice does not depend on the exposure setting
+    const inShade = timeline.map((p) => ({ ...p, utciC: p.utciShadeC }));
+    expect(computeGoingOutAdvice(inShade, 12, 121.0).sunVsShadeDeltaC).toBe(6.0);
   });
 });

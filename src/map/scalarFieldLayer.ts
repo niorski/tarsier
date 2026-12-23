@@ -4,7 +4,7 @@ import type {
   CustomTerrainRenderInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
-import { buildColormapLUT } from '../thermal/colormaps';
+import { buildColormapLUT, LUT_SIZE } from '../thermal/colormaps';
 import { scalarMetadata } from '../thermal/constants';
 import { latToMercatorY } from '../thermal/interpolate';
 import type { ThermalGridOverlayInput } from './BasemapAdapter';
@@ -70,14 +70,12 @@ uniform float u_has_global;
 uniform float u_has_detail;
 uniform float u_opacity;
 uniform float u_show_hatch;
-uniform float u_is_categorical;
 // Fine (~100 m) field, composited over the regional result in the same pass so the regional
 // overlay can never show through or double the opacity where the fine field is opaque.
 uniform sampler2D u_fine_tex;
 uniform sampler2D u_fine_lut_tex;
 uniform float u_has_fine;
 uniform float u_fine_opacity;
-uniform float u_fine_is_categorical;
 uniform vec2 u_fine_size;
 
 out vec4 fragColor;
@@ -146,9 +144,7 @@ void main() {
   vec4 regional = vec4(0.0);
   if (totalWeight >= 0.01) {
   float lutCoord = clamp(scalarVal, 0.0, 1.0);
-  if (u_is_categorical > 0.5) {
-    lutCoord = (floor(lutCoord * 255.0) + 0.5) / 256.0;
-  }
+  lutCoord = (floor(lutCoord * ${LUT_SIZE - 1}.0 + 0.5) + 0.5) / ${LUT_SIZE}.0;
   vec4 color = texture(u_lut_tex, vec2(lutCoord, 0.5));
   vec3 finalRgb = color.rgb;
 
@@ -184,9 +180,7 @@ void main() {
     if (w > 0.002) {
       float q = (t.r * 65280.0 + t.g * 255.0) / 65535.0;
       float c = clamp(q, 0.0, 1.0);
-      if (u_fine_is_categorical > 0.5) {
-        c = (floor(c * 255.0) + 0.5) / 256.0;
-      }
+      c = (floor(c * ${LUT_SIZE - 1}.0 + 0.5) + 0.5) / ${LUT_SIZE}.0;
       vec4 fc = texture(u_fine_lut_tex, vec2(c, 0.5));
       vec3 frgb = fc.rgb;
       if (t.a > 0.5) {
@@ -426,10 +420,8 @@ interface CachedUniforms {
   hasDetail: WebGLUniformLocation | null;
   opacity: WebGLUniformLocation | null;
   showHatch: WebGLUniformLocation | null;
-  isCategorical: WebGLUniformLocation | null;
   hasFine: WebGLUniformLocation | null;
   fineOpacity: WebGLUniformLocation | null;
-  fineIsCategorical: WebGLUniformLocation | null;
   fineSize: WebGLUniformLocation | null;
 }
 
@@ -604,10 +596,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       hasDetail: loc('u_has_detail'),
       opacity: loc('u_opacity'),
       showHatch: loc('u_show_hatch'),
-      isCategorical: loc('u_is_categorical'),
       hasFine: loc('u_has_fine'),
       fineOpacity: loc('u_fine_opacity'),
-      fineIsCategorical: loc('u_fine_is_categorical'),
       fineSize: loc('u_fine_size'),
     };
   }
@@ -795,7 +785,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LUT_SIZE, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
       this.fineLutDirty = false;
     }
   }
@@ -853,7 +843,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LUT_SIZE, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
       this.lutDirty = false;
     }
 
@@ -891,11 +881,9 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     gl.uniform1f(u.hasDetail, this.pendingDetail ? 1 : 0);
     gl.uniform1f(u.opacity, active?.opacity ?? 0);
     gl.uniform1f(u.showHatch, active?.showUncertaintyHatch ? 1 : 0);
-    gl.uniform1f(u.isCategorical, active?.colorMode === 'categorical' ? 1 : 0);
 
     gl.uniform1f(u.hasFine, fine && this.fineAlloc ? 1 : 0);
     gl.uniform1f(u.fineOpacity, fine?.opacity ?? 0);
-    gl.uniform1f(u.fineIsCategorical, fine?.colorMode === 'categorical' ? 1 : 0);
     gl.uniform2f(u.fineSize, fine?.width ?? 1, fine?.height ?? 1);
   }
 

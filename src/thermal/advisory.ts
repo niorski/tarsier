@@ -9,11 +9,6 @@ function localHour(utcMs: number, lng: number): number {
   return new Date(utcMs + Math.round(lng / 15) * 3_600_000).getUTCHours();
 }
 
-function formatShortHour(utcMs: number, lng: number): string {
-  const h = localHour(utcMs, lng);
-  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
 /** Hours when people would plan to be outside; "best time: 2 AM" helps nobody. */
 const WAKING_FROM_H = 5;
 const WAKING_TO_H = 21;
@@ -37,21 +32,19 @@ function rateCommute(utciC: number): ActivityRating {
 }
 
 /**
- * Generates actionable Going-Out guidance from the next 24 hours of UTCI + uncertainty.
+ * Generates actionable Going-Out guidance for the selected hour from a full day of forecast around it.
  */
 export function computeGoingOutAdvice(
   timeline: readonly HourlyThermalPoint[],
   currentIdx: number,
-  lng: number,
-  sunVsShadeDeltaC: number
+  lng: number
 ): GoingOutAdvice {
   const safeCurrent = timeline[Math.min(Math.max(0, currentIdx), Math.max(0, timeline.length - 1))];
   if (!safeCurrent || timeline.length === 0) {
     return {
-      bestWindowLabel: '—',
+      bestUtcMs: null,
       bestWindowUtciC: 22,
-      peakHazardLabel: '—',
-      peakHazardUtciC: 22,
+      hottestUtcMs: null,
       walkRating: 'Ideal',
       runRating: 'Ideal',
       commuteRating: 'Ideal',
@@ -62,8 +55,11 @@ export function computeGoingOutAdvice(
     };
   }
 
-  const windowSlice = timeline.slice(currentIdx, Math.min(timeline.length, currentIdx + 24));
-  const scan = windowSlice.length > 0 ? windowSlice : [safeCurrent];
+  // The next 24 hours, or the last 24 available when the selected hour is close to the end
+  const from = Math.max(0, Math.min(currentIdx, timeline.length - 24));
+  const scan = timeline.slice(from, from + 24);
+  const sunShade = safeCurrent.utciSunC - safeCurrent.utciShadeC;
+  const sunVsShadeDeltaC = Number.isFinite(sunShade) ? sunShade : 0;
 
   // Optimal window minimizes distance from thermoneutral sweet spot (19 °C)
   const waking = scan.filter((p) => {
@@ -72,8 +68,7 @@ export function computeGoingOutAdvice(
   });
   let bestPoint = waking[0] ?? scan[0]!;
   let bestPenalty = Infinity;
-  let peakPoint = scan[0]!;
-  let maxStrain = -Infinity;
+  let hottest: HourlyThermalPoint | null = null;
 
   for (const p of waking.length > 0 ? waking : scan) {
     const distNeutral = Math.abs(p.utciC - 19);
@@ -83,20 +78,13 @@ export function computeGoingOutAdvice(
     }
   }
   for (const p of scan) {
-    const strain = p.utciC > 26 ? p.utciC - 26 : p.utciC < 9 ? 9 - p.utciC : 0;
-    if (strain > maxStrain) {
-      maxStrain = strain;
-      peakPoint = p;
-    }
+    if (Number.isFinite(p.heatIndexC) && (!hottest || p.heatIndexC > hottest.heatIndexC)) hottest = p;
   }
 
   const cat = classifyUTCI(safeCurrent.utciC);
   const walkRating = rateWalk(safeCurrent.utciC);
   const runRating = rateRun(safeCurrent.utciC);
   const commuteRating = rateCommute(safeCurrent.utciC);
-
-  const bestWindowLabel = formatShortHour(bestPoint.utcMs, lng);
-  const peakHazardLabel = formatShortHour(peakPoint.utcMs, lng);
 
   let headline = `${cat.shortLabel} at selected hour`;
   if (walkRating === 'Ideal') {
@@ -120,10 +108,9 @@ export function computeGoingOutAdvice(
       : null;
 
   return {
-    bestWindowLabel,
+    bestUtcMs: Number.isFinite(bestPoint.utciC) ? bestPoint.utcMs : null,
     bestWindowUtciC: bestPoint.utciC,
-    peakHazardLabel,
-    peakHazardUtciC: peakPoint.utciC,
+    hottestUtcMs: hottest?.utcMs ?? null,
     walkRating,
     runRating,
     commuteRating,

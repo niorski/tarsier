@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle, Info } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
-import { buildColormapLUT, buildLegendGradientCSS, normalizeMetricValue } from '../thermal/colormaps';
+import { buildLegendGradientCSS, COMFORTABLE_FROM_C, heatLevelColors, normalizeMetricValue } from '../thermal/colormaps';
 import {
   classifyHeatIndex,
   HEAT_INDEX_LEVELS,
@@ -9,31 +9,14 @@ import {
   scalarMetadata,
   UTCI_STRESS_CATEGORIES,
 } from '../thermal/constants';
-import { formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
+import { formatHeatIndex, formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
 import { COPY } from './copy';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
-function lutColor(lut: Uint8Array, norm: number): string {
-  const idx = Math.max(0, Math.min(255, Math.round(norm * 255)));
-  const o = idx * 4;
-  return `rgb(${lut[o]}, ${lut[o + 1]}, ${lut[o + 2]})`;
-}
-
-/** Colours inside one level. Samples stay clear of the edges, where the table blends two levels. */
-function levelGradient(lut: Uint8Array, lo: number, hi: number): string {
-  const inset = 0.5;
-  const stops = [0, 0.25, 0.5, 0.75, 1].map((t) =>
-    lutColor(lut, normalizeMetricValue('heat_index', lo + inset + t * (hi - lo - 2 * inset)))
-  );
-  return `linear-gradient(to right, ${stops.join(', ')})`;
-}
-
 /** Relative widths of the five level blocks; the first is wider because "Comfortable" is a long word. */
 const LEVEL_WIDTHS = [1.25, 1, 1, 1, 1] as const;
 const LEVEL_WIDTH_TOTAL = LEVEL_WIDTHS.reduce((a, b) => a + b, 0);
-/** Where the colours of the first level start: the map's comfortable range, not the whole cold end. */
-const COMFORTABLE_SAMPLE_FROM_C = 15;
 
 /** Where a heat index value sits across the five level blocks (0..1). */
 function levelBarPosition(valueC: number, domain: [number, number]): number {
@@ -41,7 +24,7 @@ function levelBarPosition(valueC: number, domain: [number, number]): number {
   for (let i = 0; i < n; i++) {
     const level = HEAT_INDEX_LEVELS[i]!;
     if (valueC >= level.minC && valueC < level.maxC) {
-      const lo = Number.isFinite(level.minC) ? level.minC : domain[0];
+      const lo = Number.isFinite(level.minC) ? level.minC : COMFORTABLE_FROM_C;
       const hi = Number.isFinite(level.maxC) ? level.maxC : domain[1];
       const frac = hi > lo ? Math.max(0, Math.min(1, (valueC - lo) / (hi - lo))) : 0;
       const before = LEVEL_WIDTHS.slice(0, i).reduce((a, b) => a + b, 0);
@@ -85,8 +68,7 @@ export const LegendHUD: React.FC = () => {
   const scalarId = isGround ? 'surface_heat' : activeMetric;
   const meta = scalarMetadata(scalarId);
   const [minDomain, maxDomain] = meta.domain;
-  const gradientCSS = buildLegendGradientCSS(scalarId, colorMode, colorblindSafe);
-  const lut = buildColormapLUT(scalarId, colorMode, colorblindSafe);
+  const gradientCSS = buildLegendGradientCSS(scalarId, isGround ? 'continuous' : colorMode, colorblindSafe);
 
   const hoverValue = hoverReadout !== null && Number.isFinite(hoverReadout.value) ? hoverReadout.value : null;
   const hoverLevel = isLevels && hoverValue !== null ? classifyHeatIndex(hoverValue) : null;
@@ -95,6 +77,8 @@ export const LegendHUD: React.FC = () => {
     hoverValue !== null
       ? isGround
         ? `${Math.round(hoverValue)}%`
+        : isLevels
+        ? formatHeatIndex(hoverValue, tempUnit)
         : formatTemp(hoverValue, tempUnit, 0, Boolean(meta.isDelta))
       : '';
 
@@ -197,8 +181,6 @@ export const LegendHUD: React.FC = () => {
               style={{ gridTemplateColumns: LEVEL_WIDTHS.map((w) => `${w}fr`).join(" ") }}
             >
               {HEAT_INDEX_LEVELS.map((level) => {
-                const lo = Number.isFinite(level.minC) ? level.minC : COMFORTABLE_SAMPLE_FROM_C;
-                const hi = Number.isFinite(level.maxC) ? level.maxC : maxDomain;
                 const active = hoverLevel?.id === level.id;
                 return (
                   <li key={level.id} className="min-w-0 text-center" data-level={level.id}>
@@ -207,7 +189,7 @@ export const LegendHUD: React.FC = () => {
                         active ? 'ring-2 ring-slate-900 ring-offset-1 dark:ring-white' : ''
                       }`}
                       style={{
-                        background: levelGradient(lut, lo, hi),
+                        background: `linear-gradient(to right, ${heatLevelColors(level, colorMode, colorblindSafe).join(', ')})`,
                       }}
                       aria-hidden="true"
                     />

@@ -529,12 +529,12 @@ describe('explainFinePoint', () => {
     expect(d.reasons.map((r) => r.code)).not.toContain('green_space');
   });
 
-  it('fewer buildings than typical is not mislabelled: it stays in the remainder', () => {
+  it('fewer buildings than typical is listed as such, never as dense buildings', () => {
     const w = uniformWeather(NIGHT_UTC, false);
     const d = explainFinePointDetailed(land, w, 0, ...at(14, 5))!;
     expect(d.effects.buildings).toBeLessThan(0);
     expect(d.reasons.map((r) => r.code)).not.toContain('dense_buildings');
-    expect(d.remainderC).toBeLessThan(0);
+    expect(d.reasons.map((r) => r.code)).toContain('fewer_buildings');
   });
 
   it('water-dominated points claim only near_water', () => {

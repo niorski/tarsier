@@ -94,7 +94,7 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   await expect(page.locator('#hc-about-modal')).toContainText('UTCI');
   await expect(page.locator('#hc-about-modal')).toContainText('PAGASA');
   await expect(page.locator('#hc-about-modal')).toContainText('not a PAGASA product');
-  for (const source of ['OpenStreetMap', 'ESA WorldCover', 'Landsat 8', 'PSGC']) {
+  for (const source of ['OpenStreetMap', 'ESA WorldCover', 'Landsat 8', 'NAMRIA']) {
     await expect(page.locator('#hc-about-modal')).toContainText(source);
   }
   await page.keyboard.press('Escape');

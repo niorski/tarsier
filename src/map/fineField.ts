@@ -14,6 +14,7 @@
  * NaN texels carry the average of their finite neighbours in R,G so that linear filtering never
  * drags colours toward black at the edge of a hole.
  */
+import { LUT_SIZE } from '../thermal/colormaps';
 import { scalarMetadata } from '../thermal/constants';
 import { latToMercatorY } from '../thermal/interpolate';
 import type { ScalarId } from '../thermal/types';
@@ -115,7 +116,7 @@ export function packFineField(input: FineFieldSource, out?: Uint8Array | null): 
  * Colourised RGBA (straight alpha) at the grid's own resolution, for the 2D canvas fallback.
  * Image rows run top to bottom, so grid row 0 (south) is written to the LAST image row.
  * Edge fade and NaN transparency are baked into alpha; flagged cells are tinted grey.
- * `lut` is the 256-entry RGBA table from buildColormapLUT.
+ * `lut` is the RGBA table from buildColormapLUT.
  */
 export function fineFieldToRGBA(
   input: FineFieldSource,
@@ -138,7 +139,7 @@ export function fineFieldToRGBA(
         continue;
       }
       const norm = Math.max(0, Math.min(1, (v - minVal) / span));
-      const li = Math.round(norm * 255) * 4;
+      const li = Math.round(norm * (LUT_SIZE - 1)) * 4;
       let r = lut[li]!;
       let g = lut[li + 1]!;
       let b = lut[li + 2]!;

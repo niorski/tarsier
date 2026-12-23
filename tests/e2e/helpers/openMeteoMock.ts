@@ -26,7 +26,8 @@ export function buildMockForecastResponse(urlStr: string) {
     // Steep coastal/spatial gradient so any coordinate drift on resize triggers a > 0.3 °C shift
     const rawBase =
       27.0 + Math.sin(lng * 0.05) * 4.0 + (lng - 120.8) * 3.5 - (lat - 14.5) * 1.5;
-    const baseTa = Math.max(-30, Math.min(42, rawBase));
+    // The 14-day forecast differs from the short one, so a card left on old data is noticed
+    const baseTa = Math.max(-30, Math.min(42, rawBase + (days > 7 ? 4 : 0)));
 
     const temperature_2m: number[] = [];
     const relative_humidity_2m: number[] = [];

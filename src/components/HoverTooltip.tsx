@@ -1,5 +1,6 @@
 import React from 'react';
 import { useMapStore } from '../store/useMapStore';
+import { scalarColor } from '../thermal/colormaps';
 import { classifyHeatIndex, scalarMetadata } from '../thermal/constants';
 import { formatTemp } from '../utils/format';
 import { COPY } from './copy';
@@ -10,6 +11,8 @@ export const HoverTooltip: React.FC = () => {
   const activeMetric = useMapStore((s) => s.activeMetric);
   const mapView = useMapStore((s) => s.mapView);
   const tempUnit = useMapStore((s) => s.tempUnit);
+  const colorMode = useMapStore((s) => s.colorMode);
+  const colorblindSafe = useMapStore((s) => s.colorblindSafe);
 
   // Touch screens send a fake pointer move on tap; the card already shows the value
   if (!hover || !window.matchMedia('(hover: hover)').matches) return null;
@@ -33,7 +36,9 @@ export const HoverTooltip: React.FC = () => {
           <span
             aria-hidden="true"
             className="inline-block h-3 w-3 rounded-full border border-black/30"
-            style={{ backgroundColor: level.hex }}
+            style={{
+              backgroundColor: `rgb(${scalarColor('heat_index', hover.value, colorMode, colorblindSafe).join(',')})`,
+            }}
           />
         )}
         <span className="font-semibold">{label}</span>

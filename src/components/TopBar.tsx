@@ -128,7 +128,7 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
   };
 
   return (
-    <header className="pointer-events-none fixed top-2.5 right-2.5 left-2.5 z-30 flex items-center gap-1.5">
+    <header className="pointer-events-none fixed top-2.5 right-2.5 left-2.5 z-[35] flex items-center gap-1.5">
       <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 md:flex-initial">
         <a
           href="#top"
@@ -187,7 +187,7 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
           </div>
 
           {isSearchOpen && (
-            <div className="hc-panel-elevated hc-scrollbar absolute top-12 left-0 z-50 max-h-72 w-full overflow-y-auto rounded-xl p-1.5">
+            <div className="hc-panel-elevated hc-scrollbar absolute top-12 left-0 z-50 max-h-72 w-full min-w-[min(17rem,calc(100vw-5rem))] overflow-y-auto rounded-xl p-1.5">
               <div className="px-2.5 py-1 text-[11px] font-semibold tracking-wider uppercase opacity-70">
                 {query.trim() ? 'Matching places' : 'Popular places'}
               </div>

@@ -18,10 +18,9 @@ import type {
   ThermalGridOverlayInput,
   ViewportBounds,
 } from '../map/BasemapAdapter';
-import { formatTemp } from '../utils/format';
+import { formatHeatIndex, formatTemp } from '../utils/format';
 import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
 import { FineFrameLoader } from './fineFrameLoader';
-import { computeGoingOutAdvice } from '../thermal/advisory';
 import { METRIC_METADATA } from '../thermal/constants';
 import { blendedMorphologyAt, explainFinePoint, sampleFine, typicalLandCell } from '../thermal/fine';
 import type { FineFrame } from '../thermal/fineTypes';
@@ -73,6 +72,10 @@ function formatClock(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function withinBounds(p: [number, number], b: [number, number, number, number]): boolean {
+  return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
+}
+
 export function useThermalController(
   adapterRef: React.RefObject<BasemapAdapter | null>,
   isReady: boolean,
@@ -101,6 +104,8 @@ export function useThermalController(
   const lastEnsembleRef = useRef<EnsembleSpreadGridPayload | null>(null);
   const computedGridRef = useRef<ComputedThermalGrid | null>(null);
   const globalGridRef = useRef<ComputedThermalGrid | null>(null);
+  /** Weather the open card was built from */
+  const inspectedWeatherRef = useRef<RawWeatherGridPayload | null>(null);
   const lastShadowSignatureRef = useRef<string>('');
   const metroDataRef = useRef<MetroManilaData | null>(null);
   const fineLoaderRef = useRef<FineFrameLoader | null>(null);
@@ -132,6 +137,9 @@ export function useThermalController(
   const horizon = useMapStore((s) => s.horizon);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const isPlaying = useMapStore((s) => s.isPlaying);
+  const viewportCenter = useMapStore((s) => s.viewportCenter);
+  const viewportZoom = useMapStore((s) => s.viewportZoom);
+  const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
   const flyToRequest = useMapStore((s) => s.flyToRequest);
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
@@ -207,7 +215,7 @@ export function useThermalController(
     const lat = info.lngLat[1];
 
     if (s.mapView === 'surface_heat') {
-      const heat = metroDataRef.current?.surfaceHeat;
+      const heat = s.fineStatus === 'ready' ? metroDataRef.current?.surfaceHeat : null;
       const value = heat ? sampleFine(heat, heat.rankPct, lng, lat) : null;
       s.setHoverReadout(
         value === null
@@ -323,7 +331,7 @@ export function useThermalController(
     // Pick initial hour closest to current UTC hour when first loading
     let currentHourIdx = store.hourIndex;
     if (store.hourlyIsoUtc.length === 0 && result.timestampsUtcMs.length > 0) {
-      const nowMs = Date.now();
+      const nowMs = Math.max(Date.now(), store.linkedUtcMs ?? 0);
       let bestIdx = 0;
       let bestDiff = Infinity;
       for (let i = 0; i < result.timestampsUtcMs.length; i++) {
@@ -355,6 +363,29 @@ export function useThermalController(
     if (lastPointerInfoRef.current) {
       updateHoverFromPointer(lastPointerInfoRef.current);
     }
+    refreshInspected();
+  }
+
+  /**
+   * Rebuilds the open card when the data under it changed, so it never disagrees with the map.
+   * Outside Metro Manila the card has its own exact forecast, which a map move does not change.
+   */
+  function refreshInspected(landChanged = false) {
+    const cur = useMapStore.getState().inspected;
+    const weather = lastWeatherRef.current;
+    if (!cur) return;
+    if (!landChanged) {
+      if (!weather || weather === inspectedWeatherRef.current) return;
+      const onMap =
+        metroDataRef.current &&
+        blendedMorphologyAt(metroDataRef.current.land, cur.lngLat[0], cur.lngLat[1]) &&
+        withinBounds(cur.lngLat, weather.bounds);
+      const wrongRange = !cur.isRefining && cur.timeline.length !== weather.timestampsUtcMs.length;
+      if (!onMap && !wrongRange) return;
+    } else if (!touchesMetroManila(cur.lngLat[0], cur.lngLat[1], cur.lngLat[0], cur.lngLat[1])) {
+      return;
+    }
+    void inspectCoordinate(cur.lngLat, cur.name);
   }
 
   /** Drops the regional grid (e.g. no data for this view) and redraws without it. */
@@ -370,8 +401,11 @@ export function useThermalController(
 
   /** Neighbourhood frame matching the metric on screen (an older hour may show briefly). */
   function visibleFineFrame(): FineFrame | null {
-    const frame = fineLoaderRef.current?.current ?? null;
-    return frame && frame.metric === useMapStore.getState().activeMetric ? frame : null;
+    const { fineStatus, activeMetric } = useMapStore.getState();
+    // Zoomed out or failed: a frame from earlier would stay behind at the wrong hour
+    if (fineStatus !== 'ready') return null;
+    const frame = fineLoaderRef.current?.visible() ?? null;
+    return frame && frame.metric === activeMetric ? frame : null;
   }
 
   function pushFineOverlay() {
@@ -387,7 +421,7 @@ export function useThermalController(
     };
     let overlay: ThermalGridOverlayInput | null = null;
     if (state.mapView === 'surface_heat') {
-      if (heat) {
+      if (heat && state.fineStatus === 'ready') {
         overlay = {
           ...look,
           bounds: heat.bounds,
@@ -455,8 +489,12 @@ export function useThermalController(
           // The view may have left Metro Manila while this was loading
           fineStatus: st.fineStatus === 'loading' ? 'ready' : st.fineStatus,
         }));
+        refreshInspected(true);
       },
-      () => store.setState({ fineStatus: 'error' })
+      () => {
+        store.setState({ fineStatus: 'error' });
+        refreshInspected(true);
+      }
     );
   }
 
@@ -838,17 +876,8 @@ export function useThermalController(
       dhiArr: Float32Array,
       cldArr: Float32Array,
       ensHourly?: Array<import('../thermal/types').EnsembleSpreadSample | null>
-    ): { timeline: HourlyThermalPoint[]; uhiNow: ReturnType<typeof computeUrbanHeatIsland> } => {
+    ): HourlyThermalPoint[] => {
       const timeline: HourlyThermalPoint[] = [];
-      let uhiNow = computeUrbanHeatIsland({
-        morphology: landCell ?? { ...morphology, svf: svfCombined },
-        taC: taArr[curHourIdx] ?? NaN,
-        v10Ms: v10Arr[curHourIdx] ?? NaN,
-        cloudCoverPct: cldArr[curHourIdx] ?? NaN,
-        ghiWm2: ghiArr[curHourIdx] ?? 0,
-        solarAltitudeDeg: solarNow.altitudeDeg,
-        localSolarHour: 12,
-      });
 
       for (let h = 0; h < timestamps.length; h++) {
         const utcMs = timestamps[h]!;
@@ -876,7 +905,6 @@ export function useThermalController(
           solarAltitudeDeg: solar.altitudeDeg,
           localSolarHour,
         });
-        if (h === curHourIdx) uhiNow = uhi;
 
         // In Metro Manila the forecast already includes the typical cell's warmth (see fine.ts)
         const includedC = landTypical
@@ -897,10 +925,9 @@ export function useThermalController(
         const svfEff = state.uhiEnabled ? pointSvf : 1.0;
         const albedo = state.uhiEnabled ? uhi.groundAlbedo : 0.2;
         const gHeat = state.uhiEnabled ? uhi.groundHeatingCoeff : 0.015;
-        const fSunPref =
-          state.exposureMode === 'shade' ? 0 : buildings.length > 0 ? pointRay.fSun : 1.0;
+        const fSun = buildings.length > 0 ? pointRay.fSun : 1.0;
 
-        const tmrtSun = computeSolarMRT({
+        const tmrtInSun = computeSolarMRT({
           taC: taEff,
           rhPct: rhEff,
           ghiWm2: ghi,
@@ -908,7 +935,7 @@ export function useThermalController(
           dhiWm2: dhi,
           cloudCoverPct: cld,
           solarAltitudeDeg: solar.altitudeDeg,
-          fSun: fSunPref,
+          fSun,
           svf: svfEff,
           groundAlbedo: albedo,
           groundHeatingCoeff: gHeat,
@@ -927,12 +954,15 @@ export function useThermalController(
           groundHeatingCoeff: gHeat,
         });
 
-        const utciSun = computeUTCI(taEff, tmrtSun, v10, rhEff);
+        const utciInSun = computeUTCI(taEff, tmrtInSun, v10, rhEff);
         const utciShade = computeUTCI(taEff, tmrtShade, v10, rhEff);
-        const aux = computeAuxiliaryIndices(taEff, rhEff, tmrtSun, v10);
+        const inShade = state.exposureMode === 'shade';
+        const tmrt = inShade ? tmrtShade : tmrtInSun;
+        const utci = inShade ? utciShade : utciInSun;
+        const aux = computeAuxiliaryIndices(taEff, rhEff, tmrt, v10);
         const leadH = Math.max(0, (utcMs - state.referenceNowUtcMs) / 3_600_000);
         const unc = computeForecastUncertainty({
-          utciC: utciSun.utciC,
+          utciC: utci.utciC,
           leadHours: leadH,
           cloudCoverPct: cld,
           ghiWm2: ghi,
@@ -952,19 +982,23 @@ export function useThermalController(
           dniWm2: dni,
           dhiWm2: dhi,
           cloudCoverPct: cld,
-          tmrtC: tmrtSun,
-          utciC: utciSun.utciC,
+          tmrtC: tmrt,
+          utciC: utci.utciC,
+          utciSunC: utciInSun.utciC,
           utciShadeC: utciShade.utciC,
+          shadedByBuildingM:
+            solar.altitudeDeg > 0 && pointRay.inBuildingShadow ? pointRay.castingBuildingHeightM ?? 12 : null,
           heatIndexC: aux.heatIndexC,
           apparentTempC: aux.apparentTempC,
           wetBulbC: aux.wetBulbC,
           wbgtC: aux.wbgtC,
           dewPointC: aux.dewPointC,
           uhiDeltaC: uhi.totalAirDeltaC,
+          uhi,
           uncertainty: unc,
         });
       }
-      return { timeline, uhiNow };
+      return timeline;
     };
 
     const pinId = `pin-${lngLat[0].toFixed(4)}-${lngLat[1].toFixed(4)}`;
@@ -972,17 +1006,31 @@ export function useThermalController(
       customName ?? `${lngLat[1].toFixed(3)}°, ${lngLat[0].toFixed(3)}°`;
 
     // Instant interpolated preview from regional grid (or global backdrop if clicked outside regional bounds)
-    const insideGrid = Boolean(
-      rawWeather &&
-        lngLat[0] >= rawWeather.bounds[0] &&
-        lngLat[0] <= rawWeather.bounds[2] &&
-        lngLat[1] >= rawWeather.bounds[1] &&
-        lngLat[1] <= rawWeather.bounds[3]
-    );
+    const insideGrid = Boolean(rawWeather && withinBounds(lngLat, rawWeather.bounds));
     const previewWeather = insideGrid ? rawWeather : lastGlobalWeatherRef.current ?? rawWeather;
     // On the neighbourhood map the card reads the same weather as the colours. A separate forecast
     // for the exact point could put the number in a different level from the map, and costs a request.
-    const matchesMap = Boolean(landCell && insideGrid);
+    // While the land file is still loading, wait for it: refreshInspected() comes back here.
+    const landComing =
+      !metro &&
+      state.fineStatus === 'loading' &&
+      touchesMetroManila(lngLat[0], lngLat[1], lngLat[0], lngLat[1]);
+    const matchesMap = Boolean((landCell || landComing) && insideGrid);
+    inspectedWeatherRef.current = rawWeather;
+
+    // The reasons are for the hour on screen now, which may have moved since the tap
+    const explainNow = () => {
+      const h = useMapStore.getState().hourIndex;
+      return metro && rawWeather
+        ? explainFinePoint(
+            metro.land,
+            rawWeather,
+            Math.max(0, Math.min(rawWeather.timestampsUtcMs.length - 1, h)),
+            lngLat[0],
+            lngLat[1]
+          )
+        : null;
+    };
 
     if (previewWeather) {
       const hCount = previewWeather.timestampsUtcMs.length;
@@ -999,7 +1047,7 @@ export function useThermalController(
               previewWeather.bounds,
               lngLat[0],
               lngLat[1]
-            ) ?? slice[0]!;
+            ) ?? NaN;
         }
         return out;
       };
@@ -1014,7 +1062,7 @@ export function useThermalController(
           lngLat[1]
         ) ?? 0;
 
-      const { timeline, uhiNow } = buildTimelineFromArrays(
+      const timeline = buildTimelineFromArrays(
         previewWeather.timestampsUtcMs,
         previewWeather.hourlyIsoUtc,
         interp(previewWeather.taC),
@@ -1026,10 +1074,6 @@ export function useThermalController(
         interp(previewWeather.cloudCoverPct)
       );
 
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-
       const preview: InspectedLocationData = {
         id: pinId,
         name: displayName,
@@ -1038,12 +1082,9 @@ export function useThermalController(
         isRefining: !matchesMap,
         isExactOpenMeteo: false,
         morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
         timeline,
-        advice,
         cityName,
-        fine: null,
+        fine: explainNow(),
         surfaceHeatRank,
       };
       useMapStore.getState().setInspected(preview);
@@ -1063,7 +1104,7 @@ export function useThermalController(
       );
       if (ptController.signal.aborted) return;
 
-      const { timeline, uhiNow } = buildTimelineFromArrays(
+      const timeline = buildTimelineFromArrays(
         exact.timestampsUtcMs,
         exact.hourlyIsoUtc,
         exact.taC,
@@ -1076,10 +1117,6 @@ export function useThermalController(
         exact.ensembleSpreadHourly
       );
 
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-
       const refined: InspectedLocationData = {
         id: pinId,
         name: displayName,
@@ -1088,12 +1125,9 @@ export function useThermalController(
         isRefining: false,
         isExactOpenMeteo: true,
         morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
         timeline,
-        advice,
         cityName,
-        fine: null,
+        fine: explainNow(),
         surfaceHeatRank,
       };
       useMapStore.getState().setInspected(refined);
@@ -1164,17 +1198,15 @@ export function useThermalController(
   }, [isReady, mountVersion, showCityOutlines, theme, fineStatus]);
 
   // Keep "why is it hotter here" in step with the selected hour
-  const inspectedId = inspected?.id;
-  const inspectedRefining = inspected?.isRefining;
   useEffect(() => {
     const metro = metroDataRef.current;
     const weather = lastWeatherRef.current;
     const cur = useMapStore.getState().inspected;
-    if (!cur || !metro || !weather) return;
+    if (!cur?.fine || !metro || !weather) return;
     const h = Math.max(0, Math.min(weather.timestampsUtcMs.length - 1, hourIndex));
     const fine = explainFinePoint(metro.land, weather, h, cur.lngLat[0], cur.lngLat[1]);
     useMapStore.getState().setInspected({ ...cur, fine });
-  }, [inspectedId, inspectedRefining, hourIndex, fineStatus]);
+  }, [hourIndex]);
 
   // Re-run Web Worker locally when UHI or exposure changes (no API fetch)
   useEffect(() => {
@@ -1252,7 +1284,7 @@ export function useThermalController(
             ? 'No reading'
             : `Hotter than ${Math.round(rank)}%`
           : activeMetric === 'heat_index'
-          ? `Feels like ${formatTemp(val, tempUnit, 0)}`
+          ? `Feels like ${formatHeatIndex(val, tempUnit)}`
           : `${meta.shortName} ${formatTemp(val, tempUnit, 1, Boolean(meta.isDelta))}`;
       pins.push({
         id: 'primary-pin',
@@ -1266,21 +1298,23 @@ export function useThermalController(
 
   // Keep URL hash cleanly synced
   useEffect(() => {
+    if (isPlaying) return;
     const state = useMapStore.getState();
+    const utcMs = state.timestampsUtcMs[hourIndex];
     const params = new URLSearchParams({
       lat: state.viewportCenter[1].toFixed(4),
       lng: state.viewportCenter[0].toFixed(4),
       z: state.viewportZoom.toFixed(1),
       layer: activeMetric,
       view: mapView === 'surface_heat' ? 'surface' : 'feels',
-      h: String(hourIndex),
+      ...(utcMs ? { t: new Date(utcMs).toISOString().slice(0, 13) } : {}),
       horizon,
       '3d': is3D ? '1' : '0',
       uhi: uhiEnabled ? '1' : '0',
       theme,
     });
     window.history.replaceState(null, '', `#${params.toString()}`);
-  }, [activeMetric, mapView, hourIndex, horizon, is3D, uhiEnabled, theme, inspected?.id]);
+  }, [activeMetric, mapView, hourIndex, horizon, is3D, uhiEnabled, theme, viewportCenter, viewportZoom, isPlaying, timestampsUtcMs]);
 
   return { inspectCoordinate };
 }

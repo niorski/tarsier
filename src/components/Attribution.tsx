@@ -8,9 +8,9 @@ export const Attribution: React.FC = () => {
   return (
     <div
       id="hc-attribution"
-      className="hc-panel pointer-events-auto flex flex-nowrap items-center justify-end gap-x-2 self-end rounded-lg px-2 py-0 text-[11px] leading-tight text-[var(--hc-text-muted)]"
+      className="hc-panel pointer-events-auto flex flex-nowrap items-center justify-end gap-x-2 self-end rounded-lg px-2 py-0 text-[11px] leading-tight max-[399px]:gap-x-1 max-[399px]:px-1 max-[399px]:text-[10px] text-[var(--hc-text-muted)]"
     >
-      <span className="whitespace-nowrap">© OpenStreetMap, OpenFreeMap<span className="max-[379px]:hidden">, CARTO, Esri</span></span>
+      <span className="min-[360px]:whitespace-nowrap">© OpenStreetMap, OpenFreeMap<span className="max-[479px]:hidden">, CARTO, Esri</span>, Open-Meteo</span>
       <button
         type="button"
         onClick={() => setAboutOpen(true)}

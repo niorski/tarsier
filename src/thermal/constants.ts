@@ -208,7 +208,7 @@ export const METRIC_METADATA: Record<MetricId, MetricMetadata> = {
     ticks: [-1, 0, 1, 2, 3, 4, 5],
     isDelta: true,
     description:
-      'Modeled air temperature anomaly driven by urban density, canyon heat trapping, parks, water, wind, and cloud cover.',
+      'Modelled warmth of the city air compared with open countryside, from buildings, pavement, parks, water, wind and cloud. The forecast already includes part of this, so it is not the amount added to the other layers.',
   },
   air_temp: {
     id: 'air_temp',

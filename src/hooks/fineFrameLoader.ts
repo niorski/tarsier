@@ -19,8 +19,10 @@ export class FineFrameLoader {
   private jobId = 0;
   private weatherIds = new WeakMap<object, number>();
   private nextWeatherId = 1;
-  /** Latest finished frame; stays up while the next one is computed */
-  current: FineFrame | null = null;
+  private current: FineFrame | null = null;
+  private currentKey: string | null = null;
+  /** What the screen should show now */
+  private latestKey: string | null = null;
 
   constructor(
     private getWorker: () => Worker | null,
@@ -37,11 +39,13 @@ export class FineFrameLoader {
   request(input: FrameInput): void {
     if (!this.land) return;
     const key = this.keyOf(input);
+    this.latestKey = key;
     const hit = this.cache.get(key);
     if (hit) {
       this.wanted = null;
       if (this.current !== hit) {
         this.current = hit;
+        this.currentKey = key;
         this.onFrame();
       }
       return;
@@ -55,6 +59,12 @@ export class FineFrameLoader {
     this.wanted = null;
     this.running = null;
     this.current = null;
+    this.latestKey = null;
+  }
+
+  /** The frame to draw: the one asked for, or the previous one while its replacement is computed. */
+  visible(): FineFrame | null {
+    return this.currentKey === this.latestKey || this.running || this.wanted ? this.current : null;
   }
 
   handleFrame(frame: FineFrame): void {
@@ -108,7 +118,8 @@ export class FineFrameLoader {
   }
 
   private finish(frame: FineFrame): void {
-    this.cache.set(this.running!.key, frame);
+    this.currentKey = this.running!.key;
+    this.cache.set(this.currentKey, frame);
     if (this.cache.size > MAX_CACHED_FRAMES) {
       this.cache.delete(this.cache.keys().next().value!);
     }

@@ -142,7 +142,14 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
 
   // Move keyboard focus into the panel when it opens
   useEffect(() => {
-    if (open) panelRef.current?.focus();
+    if (!open) return;
+    panelRef.current?.focus();
+    // ...and back to the button that opened it when it closes
+    return () => {
+      if (document.activeElement === document.body || !document.activeElement) {
+        document.getElementById('hc-options-btn')?.focus();
+      }
+    };
   }, [open]);
 
   if (!open) return null;

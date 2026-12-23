@@ -74,7 +74,7 @@ Web Mercator (`EPSG:3857`) stretches latitude non-linearly near the poles. If yo
 #### Option A (Recommended): MapLibre Custom WebGL2 Shader Layer (`CustomLayerInterface`)
 - **How it works:**
   1. Upload the current hour's `W × H` `Float32Array` scalar grid as a `R32F` WebGL2 texture (with `OES_texture_float_linear` or manual smooth bicubic/bilinear sampling in GLSL so it works on **every** desktop & mobile GPU including Safari/iOS).
-  2. Upload the active `256 × 1` `RGBA8` colormap LUT texture (`src/thermal/colormaps.ts`) with `NEAREST` filtering for Discrete Bands mode or `LINEAR` filtering for Continuous Gradient mode.
+  2. Upload the active `1024 × 1` `RGBA8` colormap LUT texture (`src/thermal/colormaps.ts`), sampled at texel centres so level edges stay sharp.
   3. Fragment shader evaluates bicubic Catmull-Rom (or bilinear) temperature `T` from the grid texture, checks `isnan(T)`, normalizes `u = clamp((T - minT) / (maxT - minT), 0.0, 1.0)`, samples `color = texture(u_lut, vec2(u, 0.5))`, and outputs `vec4(color.rgb, color.a * u_opacity)`.
 - **Why it is ideal:**
   - Switching between Continuous Gradient vs. Discrete UTCI Stress Bands, changing palettes, adjusting opacity, or scrubbing hours takes **`< 1 ms`** on the GPU.

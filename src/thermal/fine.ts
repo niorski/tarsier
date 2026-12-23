@@ -727,10 +727,10 @@ const FACTORIAL = [1, 1, 2, 6, 24];
  * cell under the SAME weather, so regional weather gradients are not counted as land effects.
  *
  * Labels: only effects with an honest code are listed, each with the sign that code claims.
- *   buildings > 0 -> dense_buildings; pavement > 0 -> pavement; vegetation > 0 -> little_greenery;
+ *   buildings > 0 -> dense_buildings; buildings < 0 -> fewer_buildings (only if there are fewer);
+ *   pavement > 0 -> pavement; pavement < 0 -> less_pavement; vegetation > 0 -> little_greenery;
  *   vegetation < 0 -> green_space; water < 0 -> near_water.
- * Opposite cases (fewer buildings or less pavement than typical, less water than typical) have no
- * code, and so stay in `remainderC` rather than being mislabelled. Water-dominated points
+ * Less water than typical has no code, and so stays in `remainderC` rather than being mislabelled. Water-dominated points
  * (water share >= 50 %) list only near_water.
  */
 export function explainFinePointDetailed(
@@ -800,7 +800,9 @@ export function explainFinePointDetailed(
   if (effects.water < 0) add('near_water', effects.water);
   if (!waterDominated) {
     if (effects.buildings > 0) add('dense_buildings', effects.buildings);
+    else if (point.buildingDensity < typical.buildingDensity) add('fewer_buildings', effects.buildings);
     if (effects.pavement > 0) add('pavement', effects.pavement);
+    else add('less_pavement', effects.pavement);
     if (effects.vegetation > 0) add('little_greenery', effects.vegetation);
     if (effects.vegetation < 0) add('green_space', effects.vegetation);
   }
