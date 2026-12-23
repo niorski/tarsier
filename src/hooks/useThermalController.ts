@@ -22,7 +22,7 @@ import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
 import { FineFrameLoader } from './fineFrameLoader';
 import { computeGoingOutAdvice } from '../thermal/advisory';
 import { METRIC_METADATA } from '../thermal/constants';
-import { explainFinePoint, fineMorphologyAt, sampleFine } from '../thermal/fine';
+import { explainFinePoint, fineMorphologyAt, sampleFine, typicalLandCell } from '../thermal/fine';
 import type { FineFrame } from '../thermal/fineTypes';
 import { computeAuxiliaryIndices } from '../thermal/indices';
 import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
@@ -797,6 +797,7 @@ export function useThermalController(
     const metro = metroDataRef.current;
     // Same land cell as the map, so the tapped number agrees with the colour under the finger
     const landCell = metro ? fineMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
+    const landTypical = metro && landCell ? typicalLandCell(metro.land) : null;
     const cityName = metro ? findCityName(metro.cities, lngLat[0], lngLat[1]) : null;
     const surfaceHeatC = metro
       ? sampleFine(metro.surfaceHeat, metro.surfaceHeat.valuesC, lngLat[0], lngLat[1])
@@ -873,7 +874,19 @@ export function useThermalController(
         });
         if (h === curHourIdx) uhiNow = uhi;
 
-        const uhiAir = state.uhiEnabled ? uhi.totalAirDeltaC : 0;
+        // In Metro Manila the forecast already includes the typical cell's warmth (see fine.ts)
+        const includedC = landTypical
+          ? computeUrbanHeatIsland({
+              morphology: landTypical,
+              taC: taBase,
+              v10Ms: v10,
+              cloudCoverPct: cld,
+              ghiWm2: ghi,
+              solarAltitudeDeg: solar.altitudeDeg,
+              localSolarHour,
+            }).totalAirDeltaC
+          : 0;
+        const uhiAir = state.uhiEnabled ? uhi.totalAirDeltaC - includedC : 0;
         const taEff = taBase + uhiAir;
         // Hold vapour pressure constant under UHI warming (RH drops as the air warms)
         const rhEff = rhAtConstantVaporPressure(taBase, rh, taEff);

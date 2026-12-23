@@ -3,7 +3,9 @@
  * bounds, rows uniform in Mercator Y) with the ~100 m land grid (values at cell CENTRES of
  * outer-edge bounds). Same physics as `runThermalGridComputation`: raw weather is interpolated
  * to the cell centre, `computeUrbanHeatIsland` gives that cell's own air-temperature effect,
- * the air is warmed at constant vapour pressure, then the chosen metric is computed with the
+ * minus the effect of the typical metro land cell (the ~9 km forecast already averages over the
+ * city, so land data redistributes the forecast instead of warming all of it); the air is warmed
+ * at constant vapour pressure, then the chosen metric is computed with the
  * shared functions. Pure TypeScript: no DOM, React, MapLibre or network.
  *
  * Weather interpolation and missing data (same policy as `interpolateBilinearMercator`):
@@ -51,6 +53,8 @@ export const WATER_DOMINATED_FRACTION = 0.5;
 export const MIN_REASON_EFFECT_C = 0.05;
 
 const SOLAR_LATTICE = 9;
+/** The reference effect is evaluated once per block of cells: weather barely changes within ~1.6 km */
+const REFERENCE_BLOCK_CELLS = 16;
 
 // ---------------------------------------------------------------------------------------------
 // Land cells
@@ -281,7 +285,14 @@ function checkWeather(weather: RawWeatherGridPayload, hourIndex: number): void {
 // Frame solver
 // ---------------------------------------------------------------------------------------------
 
-export function createFineSolver(land: FineLandGrid): FineSolver {
+/**
+ * @param reference land cell whose urban effect counts as already included in the forecast.
+ *   Defaults to the typical metro land cell; null adds each cell's full effect.
+ */
+export function createFineSolver(
+  land: FineLandGrid,
+  reference: UrbanMorphologyCell | null = typicalLandCell(land)
+): FineSolver {
   checkLand(land);
   const { width: W, height: H } = land;
   const cellTotal = W * H;
@@ -364,6 +375,8 @@ export function createFineSolver(land: FineLandGrid): FineSolver {
     };
     const cw = new Float64Array(4);
     const ci = new Int32Array(4);
+    const blocksX = Math.ceil(W / REFERENCE_BLOCK_CELLS);
+    const referenceDelta = new Float64Array(blocksX * Math.ceil(H / REFERENCE_BLOCK_CELLS)).fill(NaN);
 
     for (let j = 0; j < H; j++) {
       if (!rows.ok[j]) continue;
@@ -450,6 +463,15 @@ export function createFineSolver(land: FineLandGrid): FineSolver {
           }
           if (uhiEnabled) {
             uhiDelta = uhi.totalAirDeltaC;
+            if (reference) {
+              const block =
+                Math.floor(j / REFERENCE_BLOCK_CELLS) * blocksX + Math.floor(i / REFERENCE_BLOCK_CELLS);
+              if (Number.isNaN(referenceDelta[block]!)) {
+                uhiIn.morphology = reference;
+                referenceDelta[block] = computeUrbanHeatIsland(uhiIn).totalAirDeltaC;
+              }
+              uhiDelta -= referenceDelta[block]!;
+            }
             groundAlbedo = uhi.groundAlbedo;
             groundHeatingCoeff = uhi.groundHeatingCoeff;
             svf = uhi.svfEffective;

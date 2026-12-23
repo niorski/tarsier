@@ -148,7 +148,8 @@ describe('fine frame equals the existing worker for the same weather and morphol
           type: 'compute', jobId: 1, weather, ensemble: null, morphology,
           options: { uhiEnabled, exposureMode, horizon: '48h', referenceNowUtcMs: DAY_UTC },
         });
-        const solver = createFineSolver(land);
+        // null: the regional worker adds each cell's full urban effect
+        const solver = createFineSolver(land, null);
         let worst = 0;
         for (let h = 0; h < 3; h++) {
           for (const metric of METRICS) {
@@ -278,6 +279,31 @@ describe('missing weather', () => {
 });
 
 describe('urban heat effect', () => {
+  it('leaves the forecast unchanged for the typical land cell and only spreads values around it', () => {
+    const land = makeLand(40, 40, (i, j) => ((i + j) % 2 ? DENSE : GREEN));
+    const typical = typicalLandCell(land);
+    for (const [utc, day, ta] of [[DAY_UTC, true, 34], [NIGHT_UTC, false, 29]] as const) {
+      const weather = uniformWeather(utc, day);
+      const v = frameOf(land, weather, 'air_temp').values;
+      expect(v[0]!).toBeLessThan(ta); // green
+      expect(v[1]!).toBeGreaterThan(ta); // dense
+      expect((v[0]! + v[1]!) / 2).toBeCloseTo(ta, 0);
+      // A metro made only of one cell type reads exactly the forecast
+      const flat = makeLand(8, 8, () => DENSE);
+      expect(frameOf(flat, weather, 'air_temp').values[0]).toBeCloseTo(ta, 3);
+    }
+    expect(typical.buildingDensity).toBeCloseTo((DENSE.b + GREEN.b) / 2, 2);
+  });
+
+  it('the map and the explanation agree on how much hotter a cell is than the forecast', () => {
+    const land = makeLand(40, 40, (i, j) => ((i + j) % 2 ? DENSE : GREEN));
+    const weather = uniformWeather(DAY_UTC, true);
+    const v = frameOf(land, weather, 'air_temp').values;
+    const [lng, lat] = centreLngLat(land, 21, 20);
+    const why = explainFinePoint(land, weather, 0, lng, lat)!;
+    expect(v[20 * 40 + 21]! - 34).toBeCloseTo(why.differenceC, 2);
+  });
+
   it('uhiEnabled false: the land grid has no effect on forecast metrics', () => {
     const a = makeLand(8, 8, () => DENSE);
     const b = makeLand(8, 8, () => GREEN);
@@ -335,7 +361,9 @@ describe('urban heat effect', () => {
     const land = makeLand(60, 40, (i, j) => ({ ...MIDDLE, b: (i % 7) / 14, wat: (j % 11 === 0 ? 0.3 : 0) }));
     for (const utc of [DAY_UTC, Date.UTC(2025, 2, 9, 22, 0), Date.UTC(2025, 2, 10, 10, 0)]) {
       const w = makeWeather(2, 2, [120.8, 14.3, 121.3, 14.9], [utc], () => ({ ta: 31, rh: 60, v: 2, ghi: 300, cloud: 30 }));
-      const f = frameOf(land, w, 'air_temp');
+      const f = createFineSolver(land, null).computeFrame({
+        jobId: 1, weather: w, hourIndex: 0, metric: 'air_temp', uhiEnabled: true, exposureMode: 'sun',
+      });
       let worst = 0;
       for (let j = 0; j < 40; j += 3) {
         for (let i = 0; i < 60; i += 3) {
