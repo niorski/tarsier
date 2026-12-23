@@ -1,3 +1,4 @@
+import type { FineFrame, FineFrameRequest, FineLandMessage } from './fineTypes';
 import type {
   ExposureMode,
   MetricId,
@@ -94,4 +95,12 @@ export interface ThermalWorkerError {
   message: string;
 }
 
-export type ThermalWorkerResponse = ThermalWorkerSuccess | ThermalWorkerError;
+export interface FineWorkerSuccess {
+  type: 'fine-computed';
+  frame: FineFrame;
+}
+
+/** Everything the thermal worker accepts. */
+export type ThermalWorkerRequest = ThermalComputeRequest | FineLandMessage | FineFrameRequest;
+
+export type ThermalWorkerResponse = ThermalWorkerSuccess | FineWorkerSuccess | ThermalWorkerError;
