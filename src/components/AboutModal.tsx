@@ -12,33 +12,11 @@ import {
 import { useMapStore } from '../store/useMapStore';
 import { HEAT_INDEX_LEVELS } from '../thermal/constants';
 import { formatHeatLevelRange } from '../utils/format';
+import { TarsierMark } from './TarsierMark';
 
 const H3 = 'font-display text-sm font-bold tracking-wide uppercase text-orange-800 dark:text-orange-300';
 const LINK =
   'inline-flex items-center gap-1 text-orange-800 underline-offset-2 hover:underline dark:text-orange-300';
-
-const TarsierBadge: React.FC = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 64 64"
-    fill="none"
-    className="h-9 w-9 shrink-0 rounded-xl shadow-md"
-    aria-hidden="true"
-  >
-    <rect width="64" height="64" rx="16" fill="#0F172A" />
-    <path d="M12 24C9 15 15 10 23 15" stroke="#94A3B8" strokeWidth="2.4" strokeLinecap="round" />
-    <path d="M52 24C55 15 49 10 41 15" stroke="#94A3B8" strokeWidth="2.4" strokeLinecap="round" />
-    <path d="M26 47L32 51L38 47" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" />
-    <circle cx="22.5" cy="33" r="10.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2.2" />
-    <circle cx="41.5" cy="33" r="10.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2.2" />
-    <circle cx="22.5" cy="33" r="6" fill="#EA580C" />
-    <circle cx="41.5" cy="33" r="6" fill="#EA580C" />
-    <circle cx="22.5" cy="33" r="2.7" fill="#0F172A" />
-    <circle cx="41.5" cy="33" r="2.7" fill="#0F172A" />
-    <circle cx="20.6" cy="31" r="1.3" fill="#FFFBEB" />
-    <circle cx="39.6" cy="31" r="1.3" fill="#FFFBEB" />
-  </svg>
-);
 
 export const AboutModal: React.FC = () => {
   const isAboutOpen = useMapStore((s) => s.isAboutOpen);
@@ -71,7 +49,7 @@ export const AboutModal: React.FC = () => {
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-black/10 px-5 py-4 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <TarsierBadge />
+            <TarsierMark className="h-9 w-9 rounded-lg shadow-md" />
             <div>
               <h2 id="hc-about-title" className="font-display m-0 text-lg font-bold tracking-tight">
                 About Tarsier

@@ -3,54 +3,13 @@ import { LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react';
 import { FEATURED_CITIES, searchLocations, type GeocodeMatch } from '../data/geocoder';
 import { useMapStore } from '../store/useMapStore';
 import { COPY } from './copy';
+import { TarsierMark } from './TarsierMark';
 
 interface TopBarProps {
   optionsOpen: boolean;
   onToggleOptions: () => void;
   onSelectLocation?: (match: GeocodeMatch) => void;
 }
-
-const TarsierLogo: React.FC = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 64 64"
-    fill="none"
-    className="h-7 w-7 shrink-0 rounded-lg"
-    aria-hidden="true"
-  >
-    <rect width="64" height="64" rx="16" fill="#0F172A" />
-    <path
-      d="M12 24C9 15 15 10 23 15"
-      stroke="#94A3B8"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M52 24C55 15 49 10 41 15"
-      stroke="#94A3B8"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path d="M17 20C22 14 42 14 47 20" stroke="#334155" strokeWidth="1.8" strokeLinecap="round" />
-    <path
-      d="M26 47L32 51L38 47"
-      stroke="#F59E0B"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <circle cx="22.5" cy="33" r="10.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2.2" />
-    <circle cx="41.5" cy="33" r="10.5" fill="#1E293B" stroke="#F59E0B" strokeWidth="2.2" />
-    <circle cx="22.5" cy="33" r="6" fill="#EA580C" />
-    <circle cx="41.5" cy="33" r="6" fill="#EA580C" />
-    <circle cx="22.5" cy="33" r="2.7" fill="#0F172A" />
-    <circle cx="41.5" cy="33" r="2.7" fill="#0F172A" />
-    <circle cx="20.6" cy="31" r="1.3" fill="#FFFBEB" />
-    <circle cx="39.6" cy="31" r="1.3" fill="#FFFBEB" />
-  </svg>
-);
 
 export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, onSelectLocation }) => {
   const requestFlyTo = useMapStore((s) => s.requestFlyTo);
@@ -140,7 +99,7 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
           title="Tarsier — back to Metro Manila"
           aria-label="Tarsier, back to Metro Manila"
         >
-          <TarsierLogo />
+          <TarsierMark className="h-7 w-7" />
           <div className="hidden leading-tight md:block">
             <h1 className="font-display m-0 text-sm font-bold tracking-tight">TARSIER</h1>
             <p className="text-[10px] font-medium tracking-wide uppercase opacity-80">
