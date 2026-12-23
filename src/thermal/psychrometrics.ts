@@ -61,3 +61,17 @@ export function wetBulbStullC(taC: number, rhPct: number): number {
     4.686035
   );
 }
+
+/**
+ * Relative humidity (%) after warming or cooling air from `taFromC` to `taToC` while
+ * holding its water vapour pressure constant (no moisture added or removed), as for
+ * urban heat island warming of the same air mass. Uses the same Bröde (2012)
+ * saturation curve as `vaporPressureKPa`, so `vaporPressureKPa(taToC, result)` equals
+ * `vaporPressureKPa(taFromC, rhPct)` unless the result has to be capped at 100 %.
+ */
+export function rhAtConstantVaporPressure(taFromC: number, rhPct: number, taToC: number): number {
+  if (taFromC === taToC) return rhPct;
+  const rh = Math.max(0, Math.min(100, rhPct));
+  const eHPa = saturationVaporPressureHPaBrode(taFromC) * (rh / 100);
+  return Math.max(0, Math.min(100, (100 * eHPa) / saturationVaporPressureHPaBrode(taToC)));
+}

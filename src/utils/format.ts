@@ -1,4 +1,4 @@
-import { METRIC_METADATA } from '../thermal/constants';
+import { classifyHeatIndex, METRIC_METADATA } from '../thermal/constants';
 import type { MetricId, TemperatureUnit, WindUnit } from '../thermal/types';
 
 export function convertTempFromC(valC: number, unit: TemperatureUnit): number {
@@ -64,6 +64,69 @@ export function formatLocalTimeFromLng(utcMs: number, lng: number): {
   };
 }
 
+/** Size of a temperature difference with no sign, e.g. "1.2°C" (converted for °F). */
+export function formatDeltaSize(deltaC: number, unit: TemperatureUnit, decimals = 1): string {
+  if (!Number.isFinite(deltaC)) return '—';
+  return `${Math.abs(convertDeltaTempFromC(deltaC, unit)).toFixed(decimals)}°${unit}`;
+}
+
+/**
+ * Plain-words time for the slider: "Today, 2 PM", "Tomorrow, 9 AM", "Wed, 6 PM". Uses the same
+ * longitude-based local time as `formatLocalTimeFromLng`. `nowUtcMs` decides what "today" is.
+ */
+export function formatFriendlyTime(utcMs: number, lng: number, nowUtcMs: number): string {
+  const offsetMs = Math.round(lng / 15) * 3_600_000;
+  const local = new Date(utcMs + offsetMs);
+  const today = new Date(nowUtcMs + offsetMs);
+  const dayStart = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const dayDiff = Math.round((dayStart(local) - dayStart(today)) / 86_400_000);
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day =
+    dayDiff === 0
+      ? 'Today'
+      : dayDiff === 1
+      ? 'Tomorrow'
+      : dayDiff > 1 && dayDiff < 7
+      ? (days[local.getUTCDay()] ?? '')
+      : `${days[local.getUTCDay()] ?? ''} ${months[local.getUTCMonth()] ?? ''} ${local.getUTCDate()}`;
+  const h24 = local.getUTCHours();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const minutes = local.getUTCMinutes();
+  const clock = `${h12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''} ${h24 < 12 ? 'AM' : 'PM'}`;
+  return `${day}, ${clock}`;
+}
+
+/** Lowest and highest whole degree of a level in the chosen unit. Neighbouring levels never leave a gap. */
+function levelWholeDegrees(level: { minC: number; maxC: number }, unit: TemperatureUnit): [number, number] {
+  const edge = (c: number) => (Number.isFinite(c) ? Math.round(convertTempFromC(c, unit)) : c);
+  return [edge(level.minC), edge(level.maxC) - 1];
+}
+
+/**
+ * Whole-degree range of a PAGASA heat index level in the chosen unit, e.g. "33–41°C",
+ * "91–106°F", "below 27°C", "52°C and above".
+ */
+export function formatHeatLevelRange(
+  level: { minC: number; maxC: number },
+  unit: TemperatureUnit,
+  /** Short form for tight spaces: "52°C+" instead of "52°C and above" */
+  compact = false
+): string {
+  const [lo, hi] = levelWholeDegrees(level, unit);
+  if (!Number.isFinite(lo)) return `below ${hi + 1}°${unit}`;
+  if (!Number.isFinite(hi)) return compact ? `${lo}°${unit}+` : `${lo}°${unit} and above`;
+  return `${lo}–${hi}°${unit}`;
+}
+
+/** Whole-degree heat index that always falls inside the range printed for its own level. */
+export function formatHeatIndex(valueC: number, unit: TemperatureUnit): string {
+  const level = classifyHeatIndex(valueC);
+  if (!level) return '—';
+  const [lo, hi] = levelWholeDegrees(level, unit);
+  return `${Math.max(lo, Math.min(hi, Math.round(convertTempFromC(valueC, unit))))}°${unit}`;
+}
+
 export function formatLeadOffset(leadHours: number): string {
   if (leadHours < 1) return 'Now';
   if (leadHours < 48) return `+${Math.round(leadHours)}h`;
@@ -72,17 +135,19 @@ export function formatLeadOffset(leadHours: number): string {
   return remH > 0 ? `+${days}d ${remH}h` : `+${days}d`;
 }
 
-export function exportMapSnapshotPNG(
-  mapDataUrl: string,
-  meta: {
-    title: string;
-    subtitle: string;
-    lut: Uint8Array;
-    minLabel: string;
-    maxLabel: string;
-    uncertaintyPct: number;
-  }
-): Promise<void> {
+export interface SnapshotKey {
+  title: string;
+  /** Plain lines under the title: what it is, when, and how sure */
+  notes: string[];
+  /** Colour blocks from low to high; each holds one or more CSS colours */
+  blocks: Array<{ colors: string[]; label: string }>;
+  credits: string;
+  /** Picture pixels per screen pixel, so the key is readable on high-density phones */
+  scale: number;
+}
+
+/** Saves the map as a picture together with its key, time and credits. */
+export function exportMapSnapshotPNG(mapDataUrl: string, key: SnapshotKey): Promise<void> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -94,51 +159,65 @@ export function exportMapSnapshotPNG(
         reject(new Error('Canvas 2D context unavailable'));
         return;
       }
-
       ctx.drawImage(img, 0, 0);
+      ctx.scale(key.scale, key.scale);
+      const w = canvas.width / key.scale;
+      const h = canvas.height / key.scale;
+      const pad = 12;
+      const cardW = Math.min(440, w - pad * 2);
+      const inner = cardW - 24;
 
-      // Brand legend card bottom-right
-      const pad = 20;
-      const cardW = Math.min(360, canvas.width - pad * 2);
-      const cardH = 88;
-      const x = canvas.width - cardW - pad;
-      const y = canvas.height - cardH - pad;
+      const wrap = (text: string, font: string): string[] => {
+        ctx.font = font;
+        const lines: string[] = [];
+        let line = '';
+        for (const word of text.split(' ')) {
+          const next = line ? `${line} ${word}` : word;
+          if (line && ctx.measureText(next).width > inner) {
+            lines.push(line);
+            line = word;
+          } else line = next;
+        }
+        return line ? [...lines, line] : lines;
+      };
+      const noteFont = '400 12px Inter, sans-serif';
+      const creditFont = '400 10px Inter, sans-serif';
+      const notes = key.notes.flatMap((n) => wrap(n, noteFont));
+      const credits = wrap(key.credits, creditFont);
+      const cardH = 32 + notes.length * 16 + 44 + credits.length * 13 + 8;
+      const x = w - cardW - pad;
+      let y = h - cardH - pad;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
       ctx.beginPath();
       ctx.roundRect(x, y, cardW, cardH, 12);
       ctx.fill();
 
       ctx.fillStyle = '#F8FAFC';
-      ctx.font = '600 14px Inter, sans-serif';
-      ctx.fillText(`TARSIER  •  ${meta.title}`, x + 14, y + 24);
-
+      ctx.font = '700 15px Inter, sans-serif';
+      ctx.fillText(key.title, x + 12, (y += 24));
       ctx.fillStyle = '#CBD5E1';
-      ctx.font = '400 11px Inter, sans-serif';
-      ctx.fillText(`${meta.subtitle}  •  ${meta.uncertaintyPct}% likely off (>±2°C)`, x + 14, y + 42);
+      ctx.font = noteFont;
+      for (const n of notes) ctx.fillText(n, x + 12, (y += 16));
 
-      // Colorbar rendered directly from active 256-entry LUT
-      const barW = cardW - 28;
-      const barX = x + 14;
-      const barY = y + 52;
-      const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-      const stopCount = 32;
-      for (let i = 0; i <= stopCount; i++) {
-        const idx = Math.min(255, Math.round((i / stopCount) * 255));
-        const o = idx * 4;
-        grad.addColorStop(
-          i / stopCount,
-          `rgb(${meta.lut[o] ?? 0}, ${meta.lut[o + 1] ?? 0}, ${meta.lut[o + 2] ?? 0})`
-        );
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(barX, barY, barW, 10);
+      y += 10;
+      const gap = 3;
+      const blockW = (inner - gap * (key.blocks.length - 1)) / key.blocks.length;
+      key.blocks.forEach((block, i) => {
+        const bx = x + 12 + i * (blockW + gap);
+        const grad = ctx.createLinearGradient(bx, 0, bx + blockW, 0);
+        block.colors.forEach((c, k) => grad.addColorStop(k / Math.max(1, block.colors.length - 1), c));
+        ctx.fillStyle = grad;
+        ctx.fillRect(bx, y, blockW, 12);
+        ctx.fillStyle = '#E2E8F0';
+        ctx.font = '500 10px Inter, sans-serif';
+        ctx.fillText(block.label, bx, y + 25, blockW);
+      });
+      y += 34;
 
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '500 10px monospace';
-      ctx.fillText(meta.minLabel, barX, y + 76);
-      const maxWidth = ctx.measureText(meta.maxLabel).width;
-      ctx.fillText(meta.maxLabel, barX + barW - maxWidth, y + 76);
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = creditFont;
+      for (const c of credits) ctx.fillText(c, x + 12, (y += 13));
 
       const link = document.createElement('a');
       link.download = `tarsier-${Date.now()}.png`;

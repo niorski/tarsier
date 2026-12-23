@@ -14,6 +14,7 @@ Keep this file at the root of the new Thermal Maps repository. All contributors 
   - `Ta ∈ [-50, 50] °C`, `Tmrt - Ta ∈ [-30, 70] °C`, `v10 ∈ [0.5, 17.0] m/s`, `pa ∈ [0, 5.0] kPa`.
   - Always clamp calm wind `< 0.5 m/s` to `0.5 m/s`, clamp out-of-range inputs, and return explicit validity flags (`clamped`, `flags`) rather than silently emitting garbage values.
 - **Never fabricate fake precision:** In v1 (regional weather grids), always disclose open-sky exposure and regional weather resolution (`~1–11 km`), and label Outdoor WBGT as a *modeled screening estimate*.
+- **Metro Manila neighbourhood detail** (~100 m, `docs/07-metro-manila-heatmap.md`) is modelled from land data: label it an estimate. Satellite surface heat is a separate, measured layer: always label it ground and roof temperature, never feels-like.
 
 ## 3. Non-Negotiable Rendering & Rate-Limit Rules
 - **NEVER use point-density `HeatmapLayer` (KDE) for temperature fields.** Temperatures are intensive scalar values, not point counts; always render them as an interpolated raster or WebGL scalar field (`scalarFieldLayer.ts`).

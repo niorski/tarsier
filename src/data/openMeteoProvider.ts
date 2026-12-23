@@ -1,22 +1,26 @@
 import type { EnsembleSpreadSample, ProjectionHorizon } from '../thermal/types';
 import type {
-  ClimateDeltaGridPayload,
   EnsembleSpreadGridPayload,
   RawWeatherGridPayload,
 } from '../thermal/workerTypes';
 import { TwoTierCache } from './cache';
 import { buildEnsembleSubgrid, forecastDaysForHorizon, type SnappedGridSpec } from './gridSnap';
-import type { PointForecastDetail, WeatherProvider } from './WeatherProvider';
+import type { PointForecastDetail, WeatherGridResult, WeatherProvider } from './WeatherProvider';
 
 const DEFAULT_FORECAST_BASE = 'https://api.open-meteo.com/v1/forecast';
 const DEFAULT_ENSEMBLE_BASE = 'https://ensemble-api.open-meteo.com/v1/ensemble';
-const DEFAULT_CLIMATE_BASE = 'https://climate-api.open-meteo.com/v1/climate';
-const NWP_SOURCE_CITATION =
-  'Open-Meteo Seamless NWP (ECMWF IFS 9 km / NOAA GFS / DWD ICON) + Copernicus 90 m DEM';
+/**
+ * Deterministic forecast model requested explicitly (never `best_match`), so the citation
+ * names the model that actually served the data and the ensemble spread comes from the
+ * same model family.
+ */
+export const FORECAST_MODEL = 'ecmwf_ifs';
+/** ECMWF IFS 0.25° ensemble (50 perturbed members + control) matching FORECAST_MODEL. */
+export const ENSEMBLE_MODEL = 'ecmwf_ifs025';
+const NWP_SOURCE_CITATION = 'ECMWF IFS (~9 km) via Open-Meteo';
 
 const FORECAST_TTL_MS = 45 * 60 * 1000;
 const ENSEMBLE_TTL_MS = 3 * 60 * 60 * 1000;
-const CLIMATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const BACKOFF_DELAYS_MS = [2000, 5000, 15000];
 
 interface OpenMeteoLocationHourly {
@@ -32,17 +36,6 @@ interface OpenMeteoLocationHourly {
   diffuse_radiation_instant?: Array<number | null>;
   cloud_cover: Array<number | null>;
   [key: string]: unknown;
-}
-
-interface OpenMeteoClimateItem {
-  latitude: number;
-  longitude: number;
-  daily?: {
-    time: string[];
-    temperature_2m_mean_EC_Earth3P_HR?: Array<number | null>;
-    temperature_2m_mean_MRI_AGCM3_2_S?: Array<number | null>;
-    [key: string]: unknown;
-  };
 }
 
 interface OpenMeteoForecastItem {
@@ -69,12 +62,6 @@ function getEnsembleBaseUrl(): string {
   const envBase = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
     ?.VITE_ENSEMBLE_API_BASE;
   return envBase && envBase.trim().length > 0 ? envBase.trim() : DEFAULT_ENSEMBLE_BASE;
-}
-
-function getClimateBaseUrl(): string {
-  const envBase = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_CLIMATE_API_BASE;
-  return envBase && envBase.trim().length > 0 ? envBase.trim() : DEFAULT_CLIMATE_BASE;
 }
 
 function utcHourBucket(): string {
@@ -187,7 +174,8 @@ function extractEnsembleSpreadHourly(
   const taKeys = keys.filter((k) => k.startsWith('temperature_2m_member'));
   const rhKeys = keys.filter((k) => k.startsWith('relative_humidity_2m_member'));
   const vKeys = keys.filter((k) => k.startsWith('wind_speed_10m_member'));
-  const ghiKeys = keys.filter((k) => k.startsWith('shortwave_radiation_member'));
+  // Instantaneous radiation, matching the deterministic forecast's `*_instant` fields
+  const ghiKeys = keys.filter((k) => k.startsWith('shortwave_radiation_instant_member'));
 
   const out: EnsembleSpreadSample[] = new Array(hoursCount);
   for (let h = 0; h < hoursCount; h++) {
@@ -217,20 +205,50 @@ export class OpenMeteoProvider implements WeatherProvider {
   readonly id = 'open-meteo';
   private forecastCache = new TwoTierCache<RawWeatherGridPayload>();
   private ensembleCache = new TwoTierCache<EnsembleSpreadGridPayload>();
-  private climateCache = new TwoTierCache<ClimateDeltaGridPayload>();
+  /**
+   * Last successfully fetched forecast per grid, kept for the forecast's own length so a
+   * failed refresh can show real (older, disclosed) data instead of nothing or invented data.
+   */
+  private lastGoodCache = new TwoTierCache<{ payload: RawWeatherGridPayload; fetchedAtMs: number }>();
   private inFlightGrids = new Map<string, Promise<RawWeatherGridPayload>>();
 
   async fetchWeatherGrid(
     grid: SnappedGridSpec,
     horizon: ProjectionHorizon,
     signal?: AbortSignal
-  ): Promise<{ payload: RawWeatherGridPayload; fromCache: boolean }> {
+  ): Promise<WeatherGridResult> {
     const days = forecastDaysForHorizon(horizon);
+    const lastGoodKey = `${this.id}:lastgood-v1:${days}d:${grid.key}`;
+    try {
+      const res = await this.fetchWeatherGridLive(grid, days, signal);
+      if (!res.fromCache) {
+        void this.lastGoodCache.set(
+          lastGoodKey,
+          { payload: res.payload, fetchedAtMs: Date.now() },
+          days * 24 * 60 * 60 * 1000
+        );
+      }
+      return res;
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
+      const lastGood = await this.lastGoodCache.get(lastGoodKey);
+      if (lastGood) {
+        return { payload: lastGood.payload, fromCache: true, staleFetchedAtMs: lastGood.fetchedAtMs };
+      }
+      throw err;
+    }
+  }
+
+  private async fetchWeatherGridLive(
+    grid: SnappedGridSpec,
+    days: number,
+    signal?: AbortSignal
+  ): Promise<WeatherGridResult> {
     if (grid.lats.length > 64) {
       throw new Error(`Refusing to query ${grid.lats.length} coordinates (> 64 cap)`);
     }
 
-    const cacheKey = `${this.id}:forecast-v2:${days}d:${grid.key}:${utcHourBucket()}`;
+    const cacheKey = `${this.id}:forecast-v3:${days}d:${grid.key}:${utcHourBucket()}`;
     const cached = await this.forecastCache.get(cacheKey);
     if (cached) {
       return { payload: cached, fromCache: true };
@@ -258,9 +276,9 @@ export class OpenMeteoProvider implements WeatherProvider {
           'diffuse_radiation_instant',
           'cloud_cover',
         ].join(','),
+        models: FORECAST_MODEL,
         wind_speed_unit: 'ms',
         timezone: 'UTC',
-        cell_selection: 'nearest',
         forecast_days: String(days),
       });
 
@@ -313,7 +331,7 @@ export class OpenMeteoProvider implements WeatherProvider {
 
           taC[outIdx] = typeof ta === 'number' ? ta : NaN;
           rhPct[outIdx] = typeof rh === 'number' ? rh : NaN;
-          v10Ms[outIdx] = typeof v10 === 'number' ? v10 : 0.5;
+          v10Ms[outIdx] = typeof v10 === 'number' ? v10 : NaN;
           ghiWm2[outIdx] = typeof ghi === 'number' ? ghi : 0;
           dniWm2[outIdx] = typeof dni === 'number' ? dni : 0;
           dhiWm2[outIdx] = typeof dhi === 'number' ? dhi : 0;
@@ -359,11 +377,9 @@ export class OpenMeteoProvider implements WeatherProvider {
     horizon: ProjectionHorizon,
     signal?: AbortSignal
   ): Promise<EnsembleSpreadGridPayload | null> {
-    if (horizon === '2035' || horizon === '2050') return null;
-
     const days = forecastDaysForHorizon(horizon);
     const subgrid = buildEnsembleSubgrid(grid);
-    const cacheKey = `${this.id}:ensemble:${days}d:${subgrid.key}:${utcHourBucket()}`;
+    const cacheKey = `${this.id}:ensemble-v2:${days}d:${subgrid.key}:${utcHourBucket()}`;
     const cached = await this.ensembleCache.get(cacheKey);
     if (cached) return cached;
 
@@ -378,12 +394,11 @@ export class OpenMeteoProvider implements WeatherProvider {
           'temperature_2m',
           'relative_humidity_2m',
           'wind_speed_10m',
-          'shortwave_radiation',
+          'shortwave_radiation_instant',
         ].join(','),
-        models: 'gfs_seamless',
+        models: ENSEMBLE_MODEL,
         wind_speed_unit: 'ms',
         timezone: 'UTC',
-        cell_selection: 'nearest',
         forecast_days: String(days),
       });
 
@@ -435,122 +450,6 @@ export class OpenMeteoProvider implements WeatherProvider {
     }
   }
 
-  /**
-   * Fetches real CMIP6 HighResMIP multi-model warming anomalies (EC-Earth3P-HR + MRI-AGCM3-2-S)
-   * comparing the active calendar month in 2018-2022 baseline vs 2033-2037 (2035) or 2046-2050 (2050).
-   */
-  async fetchClimateDeltaGrid(
-    grid: SnappedGridSpec,
-    year: 2035 | 2050,
-    signal?: AbortSignal
-  ): Promise<ClimateDeltaGridPayload | null> {
-    const subgrid = buildEnsembleSubgrid(grid);
-    const monthNum = new Date().getUTCMonth() + 1;
-    const monthStr = String(monthNum).padStart(2, '0');
-    const cacheKey = `${this.id}:cmip6:${year}:m${monthStr}:${subgrid.key}`;
-    const cached = await this.climateCache.get(cacheKey);
-    if (cached) return cached;
-
-    try {
-      const latParam = Array.from(subgrid.lats).map((v) => v.toFixed(3)).join(',');
-      const lngParam = Array.from(subgrid.lngs).map((v) => v.toFixed(3)).join(',');
-      const models = 'EC_Earth3P_HR,MRI_AGCM3_2_S';
-
-      const baseParams = new URLSearchParams({
-        latitude: latParam,
-        longitude: lngParam,
-        start_date: '2018-01-01',
-        end_date: '2022-12-31',
-        models,
-        daily: 'temperature_2m_mean',
-      });
-      const futParams = new URLSearchParams({
-        latitude: latParam,
-        longitude: lngParam,
-        start_date: year === 2035 ? '2033-01-01' : '2046-01-01',
-        end_date: year === 2035 ? '2037-12-31' : '2050-12-31',
-        models,
-        daily: 'temperature_2m_mean',
-      });
-
-      const [rawBase, rawFut] = await Promise.all([
-        fetchJsonWithBackoff<OpenMeteoClimateItem | OpenMeteoClimateItem[]>(
-          `${getClimateBaseUrl()}?${baseParams.toString()}`,
-          signal
-        ),
-        fetchJsonWithBackoff<OpenMeteoClimateItem | OpenMeteoClimateItem[]>(
-          `${getClimateBaseUrl()}?${futParams.toString()}`,
-          signal
-        ),
-      ]);
-
-      const baseItems = Array.isArray(rawBase) ? rawBase : [rawBase];
-      const futItems = Array.isArray(rawFut) ? rawFut : [rawFut];
-      const cellCount = subgrid.width * subgrid.height;
-      const deltaSsp585C = new Float32Array(cellCount);
-      const modelSpreadC = new Float32Array(cellCount);
-
-      const monthMean = (
-        times: string[] | undefined,
-        vals: Array<number | null> | undefined
-      ): number | null => {
-        if (!times || !vals) return null;
-        let sum = 0;
-        let count = 0;
-        for (let i = 0; i < times.length; i++) {
-          const t = times[i];
-          const v = vals[i];
-          if (t && t.slice(5, 7) === monthStr && typeof v === 'number' && Number.isFinite(v)) {
-            sum += v;
-            count++;
-          }
-        }
-        return count >= 10 ? sum / count : null;
-      };
-
-      let validCells = 0;
-      for (let c = 0; c < cellCount; c++) {
-        const bi = baseItems[c]?.daily;
-        const fi = futItems[c]?.daily;
-        const bEc = monthMean(bi?.time, bi?.temperature_2m_mean_EC_Earth3P_HR);
-        const fEc = monthMean(fi?.time, fi?.temperature_2m_mean_EC_Earth3P_HR);
-        const bMri = monthMean(bi?.time, bi?.temperature_2m_mean_MRI_AGCM3_2_S);
-        const fMri = monthMean(fi?.time, fi?.temperature_2m_mean_MRI_AGCM3_2_S);
-
-        const deltas: number[] = [];
-        if (bEc !== null && fEc !== null) deltas.push(fEc - bEc);
-        if (bMri !== null && fMri !== null) deltas.push(fMri - bMri);
-
-        if (deltas.length > 0) {
-          const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length;
-          // Clamp individual grid cell noise to physically plausible regional warming range [-0.2, 4.5] °C
-          deltaSsp585C[c] = Math.max(-0.2, Math.min(4.5, mean));
-          modelSpreadC[c] = deltas.length === 2 ? Math.abs(deltas[0]! - deltas[1]!) : 0.45;
-          validCells++;
-        } else {
-          deltaSsp585C[c] = NaN;
-          modelSpreadC[c] = NaN;
-        }
-      }
-
-      if (validCells < 3) return null;
-
-      const payload: ClimateDeltaGridPayload = {
-        year,
-        width: subgrid.width,
-        height: subgrid.height,
-        bounds: grid.bounds,
-        deltaSsp585C,
-        modelSpreadC,
-      };
-      await this.climateCache.set(cacheKey, payload, CLIMATE_TTL_MS);
-      return payload;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      return null; // Graceful fallback to IPCC AR6 analytical amplification
-    }
-  }
-
   async fetchPointDetail(
     lat: number,
     lng: number,
@@ -570,9 +469,9 @@ export class OpenMeteoProvider implements WeatherProvider {
         'diffuse_radiation_instant',
         'cloud_cover',
       ].join(','),
+      models: FORECAST_MODEL,
       wind_speed_unit: 'ms',
       timezone: 'UTC',
-      cell_selection: 'nearest',
       forecast_days: String(days),
     });
 
@@ -588,22 +487,18 @@ export class OpenMeteoProvider implements WeatherProvider {
         'temperature_2m',
         'relative_humidity_2m',
         'wind_speed_10m',
-        'shortwave_radiation',
+        'shortwave_radiation_instant',
       ].join(','),
-      models: 'gfs_seamless',
+      models: ENSEMBLE_MODEL,
       wind_speed_unit: 'ms',
       timezone: 'UTC',
-      cell_selection: 'nearest',
       forecast_days: String(days),
     });
 
-    const ensPromise =
-      horizon === '2035' || horizon === '2050'
-        ? Promise.resolve(null)
-        : fetchJsonWithBackoff<OpenMeteoForecastItem | OpenMeteoForecastItem[]>(
-            `${getEnsembleBaseUrl()}?${ensParams.toString()}`,
-            signal
-          ).catch(() => null);
+    const ensPromise = fetchJsonWithBackoff<OpenMeteoForecastItem | OpenMeteoForecastItem[]>(
+      `${getEnsembleBaseUrl()}?${ensParams.toString()}`,
+      signal
+    ).catch(() => null);
 
     const [rawForecast, rawEns] = await Promise.all([forecastPromise, ensPromise]);
     const item = normalizeArrayResponse(rawForecast)[0];
@@ -626,7 +521,7 @@ export class OpenMeteoProvider implements WeatherProvider {
       timestampsUtcMs[h] = Date.parse(hourlyIsoUtc[h]!);
       taC[h] = item.hourly.temperature_2m[h] ?? NaN;
       rhPct[h] = item.hourly.relative_humidity_2m[h] ?? NaN;
-      v10Ms[h] = item.hourly.wind_speed_10m[h] ?? 0.5;
+      v10Ms[h] = item.hourly.wind_speed_10m[h] ?? NaN;
       ghiWm2[h] =
         item.hourly.shortwave_radiation_instant?.[h] ?? item.hourly.shortwave_radiation?.[h] ?? 0;
       dniWm2[h] =

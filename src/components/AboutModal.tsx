@@ -1,21 +1,27 @@
 import React, { useEffect } from 'react';
 import {
-  CloudSun,
   ExternalLink,
+  Flame,
   Gauge,
   Globe2,
   Info,
   MapPin,
   ThermometerSun,
-  Trees,
   X,
 } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
+import { HEAT_INDEX_LEVELS } from '../thermal/constants';
+import { formatHeatLevelRange } from '../utils/format';
 import { TarsierMark } from './TarsierMark';
+
+const H3 = 'font-display text-sm font-bold tracking-wide uppercase text-orange-800 dark:text-orange-300';
+const LINK =
+  'inline-flex items-center gap-1 text-orange-800 underline-offset-2 hover:underline dark:text-orange-300';
 
 export const AboutModal: React.FC = () => {
   const isAboutOpen = useMapStore((s) => s.isAboutOpen);
   const setAboutOpen = useMapStore((s) => s.setAboutOpen);
+  const tempUnit = useMapStore((s) => s.tempUnit);
 
   useEffect(() => {
     if (!isAboutOpen) return;
@@ -49,7 +55,7 @@ export const AboutModal: React.FC = () => {
                 About Tarsier
               </h2>
               <p className="text-xs opacity-70">
-                A simple guide to how this heat & comfort map works and where the data comes from
+                How to read the map, and where the data comes from
               </p>
             </div>
           </div>
@@ -58,7 +64,7 @@ export const AboutModal: React.FC = () => {
             id="hc-close-about-btn"
             type="button"
             onClick={() => setAboutOpen(false)}
-            className="rounded-xl p-1.5 opacity-70 transition hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/10"
+            className="flex h-11 w-11 items-center justify-center rounded-xl transition hover:bg-black/8 dark:hover:bg-white/10"
             aria-label="Close About page"
           >
             <X className="h-5 w-5" />
@@ -67,214 +73,197 @@ export const AboutModal: React.FC = () => {
 
         {/* Body */}
         <div className="hc-scrollbar flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm leading-relaxed">
-          {/* Plain-language mission */}
-          <section className="space-y-2">
-            <h3 className="font-display text-sm font-bold tracking-wide uppercase text-orange-700 dark:text-orange-300">
-              Why Tarsier exists
+          <section className="space-y-2" aria-labelledby="about-reading">
+            <h3 id="about-reading" className={H3}>
+              What the map shows
             </h3>
-            <p className="opacity-90">
-              A regular weather app tells you the air temperature — say, 30 °C — but standing in
-              direct midday sun with no breeze feels completely different from walking under shade
-              by the water.
+            <p className="m-0">
+              Tarsier is a heat map of Metro Manila. Colours show <strong>where it is hotter and
+              where it is cooler</strong>, hour by hour. Tap any spot to see how hot it feels there,
+              what to do about it, and why that spot is hotter or cooler than its neighbours.
             </p>
-            <p className="opacity-85">
-              <strong>Tarsier</strong> combines real weather forecasts, sunlight, wind, humidity,
-              and city layouts to map how hot or cold it actually feels outdoors. You can use it to
-              pick the best time to step outside, spot cooler parks and coastal breezes, or compare
-              cities when planning where to move.
+            <p className="m-0">The colours follow five heat levels:</p>
+            <ul className="m-0 list-none space-y-1.5 p-0">
+              {HEAT_INDEX_LEVELS.map((level) => (
+                <li key={level.id} className="flex items-start gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded border border-black/30"
+                    style={{ backgroundColor: level.hex }}
+                  />
+                  <span>
+                    <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}):{' '}
+                    {level.guidance}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-xs opacity-90">
+              These ranges follow the heat index levels published by PAGASA. Tarsier is not a PAGASA
+              product. For warnings and advice, please follow official PAGASA and local government
+              advisories.
             </p>
           </section>
 
-          {/* How it works — 3 everyday cards */}
-          <section className="space-y-2.5">
-            <h3 className="font-display text-sm font-bold tracking-wide uppercase text-orange-700 dark:text-orange-300">
-              How it works
+          <section className="space-y-2" aria-labelledby="about-layers">
+            <h3 id="about-layers" className={H3}>
+              Two layers
             </h3>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="hc-subtle-box rounded-xl p-3.5">
-                <CloudSun className="mb-2 h-5 w-5 text-sky-600 dark:text-sky-400" />
-                <div className="text-xs font-bold">1. Official Live Weather</div>
-                <p className="mt-1 text-xs opacity-80">
-                  We pull hourly air temperature, humidity, wind, clouds, and sunshine from trusted
-                  global weather models every time you explore a new region.
+                <ThermometerSun className="mb-2 h-5 w-5 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+                <div className="font-bold">Feels like</div>
+                <p className="m-0 mt-1 text-xs opacity-90">
+                  How hot it feels to a person, counting heat and humidity. It changes through the
+                  day and the week, so use the time slider. Weather comes from a forecast model with
+                  points roughly 9 km apart, so the map is not a thermometer on your street. In Metro
+                  Manila, Tarsier adds neighbourhood detail: places with many buildings and little
+                  greenery are estimated to be hotter, and places with trees or water cooler. That
+                  detail is an <strong>estimate from buildings, trees and water</strong>, not a
+                  measurement. It also assumes open sky.
                 </p>
               </div>
               <div className="hc-subtle-box rounded-xl p-3.5">
-                <ThermometerSun className="mb-2 h-5 w-5 text-orange-600 dark:text-orange-400" />
-                <div className="text-xs font-bold">2. Real Feels-Like Heat</div>
-                <p className="mt-1 text-xs opacity-80">
-                  Our default map uses <strong>UTCI</strong> — an international comfort scale that
-                  blends temperature, sun, wind, and sweat-cooling humidity into one number.
-                </p>
-              </div>
-              <div className="hc-subtle-box rounded-xl p-3.5">
-                <Trees className="mb-2 h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                <div className="text-xs font-bold">3. Cities vs. Nature</div>
-                <p className="mt-1 text-xs opacity-80">
-                  Concrete and tall buildings trap extra warmth at night (the Urban Heat Island
-                  effect), while parks, trees, rivers, and higher ground help cool neighborhoods.
+                <Flame className="mb-2 h-5 w-5 text-rose-700 dark:text-rose-400" aria-hidden="true" />
+                <div className="font-bold">Ground heat</div>
+                <p className="m-0 mt-1 text-xs opacity-90">
+                  How hot the <strong>ground and roofs</strong> get, measured by a satellite on typical
+                  dry-season mornings. It shows which areas hold heat, such as large paved or built-up
+                  places. It is <strong>not what you feel</strong> and it does not change by the hour,
+                  so the time slider is hidden. It can be missing where clouds blocked the view.
                 </p>
               </div>
             </div>
           </section>
 
-          {/* Understanding "% likely off" */}
-          <section className="hc-subtle-box space-y-2 rounded-xl p-4">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <Gauge className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>What does &ldquo;% likely off&rdquo; mean?</span>
-            </div>
-            <p className="text-xs opacity-85">
-              No forecast is 100% certain, and the further ahead we look, the harder weather is to
-              pin down. The <strong>% likely off</strong> badge shows the estimated chance that the
-              real feels-like temperature turns out to be more than <strong>2 °C (about 3.6 °F)</strong>{' '}
-              higher or lower than what is shown on screen.
-            </p>
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
-              <div className="rounded-lg bg-emerald-500/12 px-2 py-1.5">
-                <div className="font-bold text-emerald-800 dark:text-emerald-300">Next 48 Hours</div>
-                <div className="opacity-75">Most reliable for daily plans</div>
-              </div>
-              <div className="rounded-lg bg-amber-500/14 px-2 py-1.5">
-                <div className="font-bold text-amber-800 dark:text-amber-300">7–14 Days</div>
-                <div className="opacity-75">Checked with 31 weather runs</div>
-              </div>
-              <div className="rounded-lg bg-rose-500/14 px-2 py-1.5">
-                <div className="font-bold text-rose-800 dark:text-rose-300">2035 &amp; 2050</div>
-                <div className="opacity-75">Long-term climate trends only</div>
-              </div>
-            </div>
-          </section>
-
-          {/* Consistent grid note */}
-          <section className="flex items-start gap-2.5 rounded-xl bg-sky-500/10 p-3.5 text-xs">
-            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-            <p className="opacity-90">
-              <strong>Why do colors stay steady when you resize the window?</strong> Tarsier snaps
-              every forecast to a fixed world grid instead of stretching data to fit your browser
-              window — and blends a continuous global layer underneath so you can zoom smoothly from
-              one city out to the whole planet without sudden color jumps or cut-off boxes.
-            </p>
-          </section>
-
-          {/* Sources & Citations */}
-          <section className="space-y-2.5">
+          <section className="space-y-2" aria-labelledby="about-sources">
             <div className="flex items-center gap-2">
-              <Globe2 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-              <h3 className="font-display text-sm font-bold tracking-wide uppercase text-orange-700 dark:text-orange-300">
-                Where our data comes from
+              <Globe2 className="h-4 w-4 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+              <h3 id="about-sources" className={`${H3} m-0`}>
+                Where the data comes from
               </h3>
             </div>
-            <ul className="space-y-2 text-xs">
+            <ul className="m-0 list-none space-y-2 p-0 text-xs">
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Live Hourly Weather &amp; Elevation</span>
-                  <a
-                    href="https://open-meteo.com/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
-                  >
-                    Open-Meteo (CC BY 4.0) <ExternalLink className="h-3 w-3" />
+                  <span>Weather forecast</span>
+                  <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className={LINK}>
+                    Open-Meteo (CC BY 4.0) <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
-                <p className="mt-0.5 opacity-80">
-                  Combines official meteorological forecasts including <strong>ECMWF IFS (~9 km)</strong>,{' '}
-                  <strong>NOAA GFS</strong>, and <strong>DWD ICON</strong>, plus{' '}
-                  <strong>Copernicus 90 m DEM</strong> elevation data. Sea/coast points use nearest
-                  grid sampling so bays and oceans reflect cooler marine air accurately.
+                <p className="m-0 mt-0.5 opacity-90">
+                  Hourly temperature, humidity, wind, cloud and sunshine from the{' '}
+                  <strong>ECMWF</strong> global weather model, served by Open-Meteo. How sure the
+                  forecast is comes from ECMWF&rsquo;s 51-run ensemble.
                 </p>
               </li>
-
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Forecast Uncertainty (31-Member Ensemble)</span>
-                  <a
-                    href="https://open-meteo.com/en/docs/ensemble-api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
-                  >
-                    NOAA GEFS via Open-Meteo <ExternalLink className="h-3 w-3" />
+                  <span>Maps, buildings, water and roads</span>
+                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className={LINK}>
+                    OpenStreetMap via OpenFreeMap <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
-                <p className="mt-0.5 opacity-80">
-                  Compares 31 slightly different versions of the same forecast to measure real-world
-                  agreement or disagreement over the next 2 weeks.
+                <p className="m-0 mt-0.5 opacity-90">
+                  Street map and building shapes from OpenStreetMap contributors, served by
+                  OpenFreeMap. Backup map tiles come from CARTO and Esri. Our land grid is partly built
+                  from this data, so it is shared under the same Open Database License (ODbL).
                 </p>
               </li>
-
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>2035 &amp; 2050 Climate Outlooks</span>
-                  <a
-                    href="https://open-meteo.com/en/docs/climate-api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
-                  >
-                    CMIP6 HighResMIP / IPCC AR6 <ExternalLink className="h-3 w-3" />
+                  <span>Trees, grass, pavement and water</span>
+                  <a href="https://esa-worldcover.org/" target="_blank" rel="noreferrer" className={LINK}>
+                    ESA WorldCover 2021 (CC BY 4.0) <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
-                <p className="mt-0.5 opacity-80">
-                  Uses multi-model future projections from <strong>EC-Earth3P-HR</strong> and{' '}
-                  <strong>MRI-AGCM3-2-S</strong> compared against a 2018–2022 baseline, scaled for{' '}
-                  <strong>SSP2-4.5</strong> (moderate emissions) and <strong>SSP5-8.5</strong> (high
-                  emissions) following IPCC AR6 WG1.
+                <p className="m-0 mt-0.5 opacity-90">
+                  A land cover map from the European Space Agency, used together with OpenStreetMap
+                  buildings to estimate neighbourhood differences. © ESA WorldCover project 2021 /
+                  Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+                  consortium.
                 </p>
               </li>
-
               <li className="hc-subtle-box rounded-lg p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Maps, Parks, Water, Buildings &amp; Terrain</span>
-                  <a
-                    href="https://www.openstreetmap.org/copyright"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
-                  >
-                    OpenStreetMap Contributors <ExternalLink className="h-3 w-3" />
+                  <span>Ground heat</span>
+                  <a href="https://www.usgs.gov/landsat-missions/landsat-8" target="_blank" rel="noreferrer" className={LINK}>
+                    Landsat 8, USGS and NASA <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </div>
-                <p className="mt-0.5 opacity-80">
-                  Street maps, parks, woods, lakes, rivers, and 3D building shapes are served via{' '}
-                  <strong>OpenFreeMap</strong>, <strong>CARTO</strong>, and <strong>Esri</strong>.
-                  Optional 3D mountain terrain uses <strong>AWS Open Data (Terrarium DEM)</strong>.
+                <p className="m-0 mt-0.5 opacity-90">
+                  Shows which ground and roofs run hotter than others, never degrees. It is the middle
+                  value of 11 clear dry-season mornings seen by Landsat 8 from 2013 to 2021. Data
+                  courtesy of the U.S. Geological Survey.
                 </p>
               </li>
-
               <li className="hc-subtle-box rounded-lg p-3">
-                <div className="font-bold">Comfort &amp; Urban Heat Science References</div>
-                <p className="mt-0.5 opacity-80">
-                  UTCI feels-like index (Bröde et al., 2012, <em>Int. J. Biometeorol.</em>) • Solar
-                  Mean Radiant Temperature (Thorsson et al.; Di Napoli et al., ERA5-HEAT) • Wet-Bulb
-                  (Stull, 2011) • Urban Heat Island &amp; Local Climate Zones (Oke, 1982; Stewart &amp;
-                  Oke, 2012).
+                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
+                  <span>City boundaries</span>
+                  <a href="https://data.humdata.org/dataset/cod-ab-phl" target="_blank" rel="noreferrer" className={LINK}>
+                    NAMRIA and PSA, through OCHA <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+                <p className="m-0 mt-0.5 opacity-90">
+                  Outlines of the 17 cities and municipalities of Metro Manila, used for place names,
+                  prepared by faeldon/philippines-json-maps from OCHA&rsquo;s common boundaries.
                 </p>
               </li>
             </ul>
           </section>
 
-          {/* Honest limits */}
-          <section className="flex items-start gap-2 rounded-xl bg-amber-500/12 p-3 text-xs text-amber-900 dark:text-amber-200">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <strong>Good to know:</strong> Weather forecast grids measure areas roughly 9 km
-              across, so an individual shaded sidewalk, rooftop, or air-conditioned plaza can feel
-              different from the map average. Outdoor WBGT is a helpful planning estimate rather than
-              an official workplace safety sensor. If a weather server is temporarily busy, Tarsier
-              clearly flags when it shows cached or estimated fallback data.
+          <section className="hc-subtle-box space-y-2 rounded-xl p-4" aria-labelledby="about-off">
+            <div className="flex items-center gap-2 font-bold">
+              <Gauge className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+              <h3 id="about-off" className="m-0 text-sm font-bold">
+                What does &ldquo;% likely off&rdquo; mean?
+              </h3>
             </div>
+            <p className="m-0 text-xs opacity-90">
+              No forecast is certain, and the further ahead we look, the harder it is. The{' '}
+              <strong>% likely off</strong> figure (under Options) is a rough estimate of the chance
+              that the real value differs from the map by more than <strong>2 °C (about 3.6 °F)</strong>.
+              It has not been checked against weather stations, so treat it as a guide.
+            </p>
+          </section>
+
+          <section className="flex items-start gap-2 rounded-xl bg-amber-500/15 p-3 text-xs text-amber-950 dark:text-amber-100">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <strong>Good to know:</strong> Tarsier is for planning your day, not for medical or
+              safety decisions. A shaded sidewalk, a rooftop or an air-conditioned mall can feel very
+              different from the map. If the weather service cannot be reached, Tarsier shows the last
+              forecast it fetched, with the time, or shows no data. It never fills gaps with invented
+              numbers. Heat levels follow PAGASA&rsquo;s published ranges, but Tarsier is not a PAGASA
+              product. Please follow official advisories from PAGASA and your local government.
+            </div>
+          </section>
+
+          <section className="space-y-2" aria-labelledby="about-experts">
+            <div className="flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-sky-700 dark:text-sky-400" aria-hidden="true" />
+              <h3 id="about-experts" className={`${H3} m-0`}>
+                For experts
+              </h3>
+            </div>
+            <p className="m-0 text-xs opacity-90">
+              Under Options you can switch the map to other measurements. They include the UTCI
+              feels-like index (Br&ouml;de et al., 2012), solar mean radiant temperature, wet-bulb
+              temperature (Stull, 2011), outdoor WBGT (a modelled screening estimate, not an
+              occupational safety instrument) and an urban heat island adjustment (Oke, 1982; Stewart
+              &amp; Oke, 2012). Forecast values are snapped to a fixed grid so colours stay steady when
+              you resize the window.
+            </p>
           </section>
         </div>
 
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-black/10 px-5 py-3 text-xs dark:border-white/10">
-          <span className="opacity-65">Tarsier — Human Thermal Atlas</span>
+          <span className="opacity-65">Tarsier — Metro Manila heat map</span>
           <button
             type="button"
             onClick={() => setAboutOpen(false)}
-            className="rounded-xl bg-slate-900 px-4 py-1.5 font-semibold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+            className="min-h-11 rounded-xl bg-slate-900 px-4 font-semibold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
           >
             Back to Map
           </button>

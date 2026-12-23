@@ -1,0 +1,13 @@
+Metro Manila data files used by Tarsier
+
+land.binz
+  Derived partly from OpenStreetMap: (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+  Made available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+  Also uses ESA WorldCover (CC BY 4.0): (c) ESA WorldCover project 2021 / Contains modified Copernicus
+  Sentinel data (2021) processed by ESA WorldCover consortium
+
+surface-heat.binz
+  Derived from Landsat 8 imagery courtesy of the U.S. Geological Survey (public domain)
+
+cities.geojson
+  Boundaries: NAMRIA and PSA, through OCHA COD-AB (CC BY-IGO), via faeldon/philippines-json-maps (MIT)

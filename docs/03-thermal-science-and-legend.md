@@ -123,7 +123,7 @@ Never extrapolate the polynomial outside its fitted domain—it diverges violent
 ## 6. Color Scales & Legend HUD Specification
 
 ### Palette Definitions (`src/thermal/colormaps.ts`)
-Build a **256-entry RGBA lookup table (LUT)** texture per metric + mode so the GPU shader samples colors in O(1):
+Build a **1024-entry RGBA lookup table (LUT)** texture per metric + mode so the GPU shader samples colors in O(1):
 
 1. **UTCI Scale (`-40 °C` to `+50 °C` domain):**
    - **Discrete Bands Mode:** Crisp flat steps matching the exact 10 official UTCI stress category colors in Section 4.

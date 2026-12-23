@@ -9,12 +9,14 @@ export type MetricId =
   | 'wbgt'
   | 'dew_point';
 
+/** Everything the map can paint: forecast metrics plus the satellite surface-heat layer. */
+export type ScalarId = MetricId | 'surface_heat';
+
 export type TemperatureUnit = 'C' | 'F';
 export type WindUnit = 'ms' | 'kmh' | 'mph';
 export type ColorRenderMode = 'continuous' | 'categorical';
 export type ExposureMode = 'sun' | 'shade';
-export type ProjectionHorizon = '48h' | '7d' | '14d' | '2035' | '2050';
-export type ClimateScenario = 'ssp245' | 'ssp585';
+export type ProjectionHorizon = '48h' | '7d' | '14d';
 
 export interface UTCIValidityFlags {
   ta_out_of_range: boolean;
@@ -22,6 +24,8 @@ export interface UTCIValidityFlags {
   wind_calm_clamped: boolean;
   wind_high_clamped: boolean;
   pa_out_of_range: boolean;
+  /** An input (Ta, Tmrt, wind or RH) was missing or non-finite; utciC is NaN */
+  missing_input: boolean;
 }
 
 export interface UTCIStressCategory {
@@ -104,7 +108,7 @@ export interface EnsembleSpreadSample {
 }
 
 export type ConfidenceTier = 'Very High' | 'High' | 'Moderate' | 'Low' | 'Speculative';
-export type UncertaintySource = 'ensemble' | 'skill-decay' | 'climate-scenario';
+export type UncertaintySource = 'ensemble' | 'skill-decay';
 
 export interface UncertaintyResult {
   sigmaC: number;
@@ -137,23 +141,29 @@ export interface HourlyThermalPoint {
   cloudCoverPct: number;
   tmrtC: number;
   utciC: number;
+  /** Full sun (less any building shadow) and full shade, whatever exposure is selected */
+  utciSunC: number;
   utciShadeC: number;
+  /** Height of the building shading this spot; null in direct sun or at night */
+  shadedByBuildingM: number | null;
   heatIndexC: number;
   apparentTempC: number;
   wetBulbC: number;
   wbgtC: number;
   dewPointC: number;
   uhiDeltaC: number;
+  uhi: UHIDecomposition;
   uncertainty: UncertaintyResult;
 }
 
 export type ActivityRating = 'Ideal' | 'Caution' | 'Avoid';
 
 export interface GoingOutAdvice {
-  bestWindowLabel: string;
+  /** Most comfortable waking hour within a full day of the selected hour; null without a forecast */
+  bestUtcMs: number | null;
   bestWindowUtciC: number;
-  peakHazardLabel: string;
-  peakHazardUtciC: number;
+  /** Hour with the highest heat index in the same day-long window */
+  hottestUtcMs: number | null;
   walkRating: ActivityRating;
   runRating: ActivityRating;
   commuteRating: ActivityRating;
@@ -163,30 +173,31 @@ export interface GoingOutAdvice {
   reliabilityNote: string | null;
 }
 
-export interface LivabilityProfile {
-  score: number;
-  verdict: string;
-  comfortHoursPct: number;
-  nightRecoveryMeanC: number;
-  humidBurdenPct: number;
-  uhiPenaltyPts: number;
-  projected2035UtciMeanC: number;
-  projected2050UtciMeanC: number;
-  extremeHeatDaysCurrentEst: number;
-  extremeHeatDays2050Est: number;
-  extremeHeatDays2050Range: [number, number];
-  summary: string;
-}
-
 export interface MetricMetadata {
   id: MetricId;
   name: string;
   shortName: string;
   group: 'comfort' | 'urban' | 'atmospheric';
-  unit: '°C' | 'Δ°C';
+  /** '%' is only used by satellite surface heat, which is a rank */
+  unit: '°C' | 'Δ°C' | '%';
   domain: [number, number];
   ticks: number[];
   description: string;
   isDelta?: boolean;
   disclaimer?: string;
+}
+
+export type ScalarMetadata = Omit<MetricMetadata, 'id'> & { id: ScalarId };
+
+/** PAGASA heat index level. Edges sit at .5 so the level always matches the rounded number shown. */
+export interface HeatIndexLevel {
+  id: 'normal' | 'caution' | 'extreme_caution' | 'danger' | 'extreme_danger';
+  minC: number;
+  maxC: number;
+  /** Whole-degree range as PAGASA publishes it */
+  rangeLabel: string;
+  label: string;
+  hex: string;
+  rgb: readonly [number, number, number];
+  guidance: string;
 }

@@ -16,11 +16,17 @@ import type { BuildingFootprint, UrbanMorphologyCell } from '../thermal/types';
 import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 import type {
   BasemapAdapter,
+  CityBoundaryCollection,
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
   ViewportBounds,
 } from './BasemapAdapter';
+import {
+  CITY_CASING_EXTRA_PX,
+  CITY_LINE_WIDTH_STOPS,
+  cityOutlineStyle,
+} from './cityOutline';
 import { ScalarFieldLayer } from './scalarFieldLayer';
 import {
   isDarkMapTheme,
@@ -61,6 +67,15 @@ const BUILDING_3D_LAYER_ID = 'tarsier-3d-buildings';
 const EXTRA_OFM_SOURCE_ID = 'hc-openfreemap';
 const TERRAIN_SOURCE_ID = 'hc-terrarium-dem';
 const HILLSHADE_LAYER_ID = 'hc-hillshade';
+const CITY_SOURCE_ID = 'tarsier-cities-src';
+const CITY_CASING_LAYER_ID = 'tarsier-cities-casing';
+const CITY_LINE_LAYER_ID = 'tarsier-cities-line';
+
+function cityWidthExpression(extra: number): unknown {
+  const stops: unknown[] = [];
+  for (const [z, w] of CITY_LINE_WIDTH_STOPS) stops.push(z, w + extra);
+  return ['interpolate', ['linear'], ['zoom'], ...stops];
+}
 
 type StyleTier = 'primary' | 'carto-vector' | 'inline-raster';
 
@@ -95,6 +110,8 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   private latestOverlay: ThermalGridOverlayInput | null = null;
   private latestGlobalOverlay: ThermalGridOverlayInput | null = null;
+  private latestFine: ThermalGridOverlayInput | null = null;
+  private latestCities: CityBoundaryCollection | null = null;
   private latestContours: ContourCollection | null = null;
   private latestShadows: { type: 'FeatureCollection'; features: unknown[] } | null = null;
   private markers = new Map<string, Marker>();
@@ -449,6 +466,14 @@ export class MapLibreAdapter implements BasemapAdapter {
     });
   }
 
+  keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void {
+    if (!this.map) return;
+    const h = this.map.getContainer().clientHeight;
+    const y = this.map.project(lngLat).y;
+    const dy = y > h * band.bottom ? y - h * band.bottom : y < h * band.top ? y - h * band.top : 0;
+    if (Math.abs(dy) > 1) this.map.panBy([0, dy], { duration: 300 });
+  }
+
   set3DMode(enabled: boolean): void {
     this.is3D = enabled;
     if (!this.map) return;
@@ -489,6 +514,44 @@ export class MapLibreAdapter implements BasemapAdapter {
       this.latestGlobalOverlay = globalBackdrop;
     }
     this.scalarLayer.setOverlay(input, globalBackdrop);
+  }
+
+  setFineOverlay(input: ThermalGridOverlayInput | null): void {
+    // Kept so style switches and context restores can re-apply it (see installThermalAnd3DLayers)
+    this.latestFine = input;
+    this.scalarLayer.setFineOverlay(input);
+  }
+
+  /** Texture counters of the fine field, for tests and the perf harness. */
+  getFineStats() {
+    return this.scalarLayer.getFineStats();
+  }
+
+  setCityBoundaries(geojson: CityBoundaryCollection | null, theme: MapTheme): void {
+    this.latestCities = geojson;
+    const map = this.map;
+    if (!map) return;
+    try {
+      const src = map.getSource(CITY_SOURCE_ID) as GeoJSONSource | undefined;
+      if (src) {
+        src.setData((geojson ?? { type: 'FeatureCollection', features: [] }) as GeoJSON.FeatureCollection);
+      }
+      this.paintCityLayers(theme);
+    } catch (err) {
+      console.warn('[Tarsier] City outline update skipped:', err);
+    }
+  }
+
+  private paintCityLayers(theme: MapTheme): void {
+    const map = this.map;
+    if (!map) return;
+    const style = cityOutlineStyle(theme);
+    if (map.getLayer(CITY_CASING_LAYER_ID)) {
+      map.setPaintProperty(CITY_CASING_LAYER_ID, 'line-color', style.casing);
+    }
+    if (map.getLayer(CITY_LINE_LAYER_ID)) {
+      map.setPaintProperty(CITY_LINE_LAYER_ID, 'line-color', style.line);
+    }
   }
 
   setNaturalFeaturesVisible(visible: boolean): void {
@@ -695,7 +758,9 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   private getFirstLabelLayerId(map: MapLibreMap): string | undefined {
     const layers = map.getStyle()?.layers ?? [];
-    const labelLayer = layers.find((l) => l.type === 'symbol' || l.id === RASTER_LABELS_LAYER_ID);
+    const labelLayer = layers.find(
+      (l) => l.id !== CONTOUR_LABEL_LAYER_ID && (l.type === 'symbol' || l.id === RASTER_LABELS_LAYER_ID)
+    );
     return labelLayer?.id;
   }
 
@@ -742,6 +807,9 @@ export class MapLibreAdapter implements BasemapAdapter {
       if (this.latestOverlay || this.latestGlobalOverlay) {
         this.scalarLayer.setOverlay(this.latestOverlay, this.latestGlobalOverlay);
       }
+      if (this.latestFine) {
+        this.scalarLayer.setFineOverlay(this.latestFine);
+      }
     } catch (err) {
       console.warn('[Tarsier] Scalar thermal layer setup failed:', err);
     }
@@ -770,7 +838,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 ],
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(22, 163, 74, 0.17)',
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -785,7 +853,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 'source-layer': 'park',
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(74, 222, 128, 0.18)' : 'rgba(21, 128, 61, 0.16)',
+                  'fill-color': dark ? 'rgba(74, 222, 128, 0.05)' : 'rgba(21, 128, 61, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -830,7 +898,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 filter: ['in', ['get', 'kind'], ['literal', greenKinds]],
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.17)' : 'rgba(22, 163, 74, 0.17)',
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -856,7 +924,8 @@ export class MapLibreAdapter implements BasemapAdapter {
           }
         }
 
-        // Water bodies glaze + crisp shoreline outline
+        // Water bodies are drawn nearly solid: heat over open sea helps nobody, and a clear coastline
+        // makes the map readable. It also hides the edge of the neighbourhood grid over the bay.
         if (!map.getLayer(NAT_WATER_FILL_ID)) {
           map.addLayer(
             {
@@ -866,7 +935,7 @@ export class MapLibreAdapter implements BasemapAdapter {
               'source-layer': 'water',
               layout: { visibility: natVis },
               paint: {
-                'fill-color': dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(14, 165, 233, 0.18)',
+                'fill-color': dark ? 'rgba(15, 40, 64, 0.94)' : 'rgba(176, 208, 226, 0.94)',
               },
             },
             firstLabelLayerId
@@ -1070,9 +1139,85 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional 3D building extrusion layer skipped:', err);
     }
 
+    // 6. City (LGU) outlines: above the heat field, natural features and 3D buildings, below text labels
+    try {
+      if (!map.getSource(CITY_SOURCE_ID)) {
+        map.addSource(CITY_SOURCE_ID, {
+          type: 'geojson',
+          data: (this.latestCities ?? {
+            type: 'FeatureCollection',
+            features: [],
+          }) as GeoJSON.FeatureCollection,
+        });
+      }
+      const cityStyle = cityOutlineStyle(this.currentTheme);
+      if (!map.getLayer(CITY_CASING_LAYER_ID)) {
+        map.addLayer(
+          {
+            id: CITY_CASING_LAYER_ID,
+            type: 'line',
+            source: CITY_SOURCE_ID,
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': cityStyle.casing,
+              'line-width': cityWidthExpression(CITY_CASING_EXTRA_PX) as never,
+              'line-blur': 0.6,
+            },
+          },
+          firstLabelLayerId
+        );
+      }
+      if (!map.getLayer(CITY_LINE_LAYER_ID)) {
+        map.addLayer(
+          {
+            id: CITY_LINE_LAYER_ID,
+            type: 'line',
+            source: CITY_SOURCE_ID,
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+              'line-color': cityStyle.line,
+              'line-width': cityWidthExpression(0) as never,
+            },
+          },
+          firstLabelLayerId
+        );
+      }
+    } catch (err) {
+      console.warn('[Tarsier] Optional city outline layer skipped:', err);
+    }
+
+    this.enforceLayerOrder(map);
+
     // Re-attach markers cleanly
     if (this.currentPins.length > 0) {
       this.setPins(this.currentPins);
+    }
+  }
+
+  /**
+   * Bottom to top: basemap, hillshade, heat field (regional + fine), natural features, contours,
+   * shadows, 3D buildings, city outlines, then the basemap's own text labels. A style switch can
+   * leave our layers underneath the new basemap (e.g. satellite imagery), so re-stack them every time.
+   */
+  private enforceLayerOrder(map: MapLibreMap): void {
+    try {
+      const firstLabelLayerId = this.getFirstLabelLayerId(map);
+      const stack = [
+        HILLSHADE_LAYER_ID,
+        this.scalarLayer.id,
+        ...NAT_LAYER_IDS,
+        CONTOUR_LINE_LAYER_ID,
+        SHADOW_LAYER_ID,
+        BUILDING_3D_LAYER_ID,
+        CITY_CASING_LAYER_ID,
+        CITY_LINE_LAYER_ID,
+        CONTOUR_LABEL_LAYER_ID,
+      ];
+      for (const id of stack) {
+        if (map.getLayer(id)) map.moveLayer(id, firstLabelLayerId);
+      }
+    } catch (err) {
+      console.warn('[Tarsier] Layer re-stacking skipped:', err);
     }
   }
 
