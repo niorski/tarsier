@@ -3,30 +3,102 @@ import { AlertTriangle, HelpCircle, Moon, Pause, Play, Sun } from 'lucide-react'
 import { useMapStore } from '../store/useMapStore';
 import { getSolarPosition } from '../thermal/solar';
 import type { ProjectionHorizon } from '../thermal/types';
-import { formatLeadOffset, formatLocalTimeFromLng } from '../utils/format';
+import { formatFriendlyTime, formatLeadOffset } from '../utils/format';
+import { COPY } from './copy';
 
 const HORIZON_OPTIONS: ReadonlyArray<{ id: ProjectionHorizon; label: string; sub: string }> = [
-  { id: '48h', label: '48h', sub: 'Live Hourly' },
-  { id: '7d', label: '7d', sub: 'Extended' },
-  { id: '14d', label: '14d', sub: 'Long Range' },
+  { id: '48h', label: '48h', sub: COPY.options.horizon48 },
+  { id: '7d', label: '7d', sub: COPY.options.horizon7 },
+  { id: '14d', label: '14d', sub: COPY.options.horizon14 },
 ];
 
 function missBadgeClass(pct: number): string {
   if (pct < 18) {
-    return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+    return 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-emerald-600/40';
   }
   if (pct < 38) {
-    return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+    return 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-600/40';
   }
   if (pct < 60) {
-    return 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30';
+    return 'bg-orange-500/15 text-orange-900 dark:text-orange-200 border-orange-600/40';
   }
-  return 'bg-rose-500/18 text-rose-700 dark:text-rose-300 border-rose-500/35';
+  return 'bg-rose-500/18 text-rose-900 dark:text-rose-200 border-rose-600/45';
 }
 
-export const TimeScrubber: React.FC = () => {
+/** Expert controls: how far ahead the slider goes, and how sure the forecast is. Lives in Options. */
+export const ForecastControls: React.FC = () => {
   const horizon = useMapStore((s) => s.horizon);
   const setHorizon = useMapStore((s) => s.setHorizon);
+  const viewportMeanMissPct = useMapStore((s) => s.viewportMeanMissPct);
+  const viewportMeanSigmaC = useMapStore((s) => s.viewportMeanSigmaC);
+  const usedEnsemble = useMapStore((s) => s.usedEnsemble);
+  const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
+  const hourIndex = useMapStore((s) => s.hourIndex);
+  const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
+  const [showUnc, setShowUnc] = useState(false);
+
+  const activeUtcMs = timestampsUtcMs[hourIndex] ?? Date.now();
+  const leadHours = Math.max(0, (activeUtcMs - referenceNowUtcMs) / 3_600_000);
+
+  return (
+    <div className="space-y-2">
+      <div
+        role="group"
+        aria-label={COPY.options.sectionForecast}
+        className="grid grid-cols-3 gap-1 rounded-xl bg-black/5 p-0.5 dark:bg-white/5"
+      >
+        {HORIZON_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            id={`hc-horizon-${opt.id}`}
+            type="button"
+            aria-pressed={horizon === opt.id}
+            onClick={() => setHorizon(opt.id)}
+            title={opt.sub}
+            className={`min-h-11 rounded-lg px-2 py-1 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-orange-600 ${
+              horizon === opt.id
+                ? 'bg-slate-900 text-white shadow-sm dark:bg-slate-100 dark:text-slate-900'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <span className="block">{opt.label}</span>
+            <span className="block text-[11px] font-medium opacity-85">{opt.sub}</span>
+          </button>
+        ))}
+      </div>
+
+      <button
+        id="hc-uncertainty-badge"
+        type="button"
+        aria-expanded={showUnc}
+        onClick={() => setShowUnc((v) => !v)}
+        className={`flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-orange-600 ${missBadgeClass(
+          viewportMeanMissPct
+        )}`}
+      >
+        {viewportMeanMissPct >= 45 && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        <span className="min-w-0 flex-1">
+          <span className="font-mono-num">~{viewportMeanMissPct}% likely off</span>
+        </span>
+        <HelpCircle className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+      </button>
+
+      {showUnc && (
+        <div className="hc-subtle-box space-y-1 rounded-xl p-2.5 text-xs leading-relaxed">
+          <p>{COPY.options.likelyOff(viewportMeanMissPct)}</p>
+          <p className="opacity-85">{COPY.options.likelyOffInfo}</p>
+          <div className="font-mono-num opacity-85">
+            Spread about ±{viewportMeanSigmaC.toFixed(2)} °C • {formatLeadOffset(leadHours)} •{' '}
+            {usedEnsemble ? '51-run ensemble' : 'single forecast run'}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const TimeScrubber: React.FC = () => {
+  const mapView = useMapStore((s) => s.mapView);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const hoursCount = useMapStore((s) => s.hoursCount);
   const setHourIndex = useMapStore((s) => s.setHourIndex);
@@ -35,150 +107,61 @@ export const TimeScrubber: React.FC = () => {
   const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
   const viewportCenter = useMapStore((s) => s.viewportCenter);
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
-  const viewportMeanMissPct = useMapStore((s) => s.viewportMeanMissPct);
-  const viewportMeanSigmaC = useMapStore((s) => s.viewportMeanSigmaC);
-  const usedEnsemble = useMapStore((s) => s.usedEnsemble);
   const isFetchingWeather = useMapStore((s) => s.isFetchingWeather);
   const isComputingWorker = useMapStore((s) => s.isComputingWorker);
 
-  const [showUncPopover, setShowUncPopover] = useState(false);
+  // Ground heat does not change by the hour, so the slider is not shown for it.
+  if (mapView === 'surface_heat') return null;
 
   const activeUtcMs = timestampsUtcMs[hourIndex] ?? Date.now();
-  const leadHours = Math.max(0, (activeUtcMs - referenceNowUtcMs) / 3_600_000);
-  const timeFormatted = formatLocalTimeFromLng(activeUtcMs, viewportCenter[0]);
+  const timeLabel = formatFriendlyTime(activeUtcMs, viewportCenter[0], referenceNowUtcMs);
   const solar = getSolarPosition(viewportCenter[1], viewportCenter[0], activeUtcMs);
+  const syncing = isFetchingWeather || isComputingWorker;
 
   return (
     <section
-      aria-label="Projection Timeline and Uncertainty"
-      className="fixed bottom-2.5 left-2.5 z-20 w-[calc(100vw-20px)] md:w-[min(540px,calc(100vw-385px))]"
+      id="hc-time-panel"
+      aria-label="Forecast time"
+      className="pointer-events-auto w-full md:w-[min(520px,calc(100vw-420px))] md:shrink-0"
     >
-      <div className="hc-panel relative rounded-2xl px-3.5 py-2.5">
-        {/* Top Row: Horizon Switcher + Uncertainty Probability Meter */}
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 rounded-xl bg-black/5 p-0.5 dark:bg-white/5">
-            {HORIZON_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                id={`hc-horizon-${opt.id}`}
-                type="button"
-                onClick={() => setHorizon(opt.id)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                  horizon === opt.id
-                    ? 'bg-slate-900 text-white shadow-sm dark:bg-slate-100 dark:text-slate-900'
-                    : 'opacity-70 hover:opacity-100'
-                }`}
-                title={`${opt.sub} projection`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+      <div className="hc-panel flex items-center gap-2 rounded-2xl px-2 py-0.5">
+        <button
+          id="hc-play-btn"
+          type="button"
+          onClick={() => setIsPlaying(!isPlaying)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 dark:bg-slate-100 dark:text-slate-900"
+          aria-label={isPlaying ? COPY.time.pause : COPY.time.play}
+        >
+          {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
+        </button>
 
-          {/* Projection Error Probability Badge */}
-          <button
-            id="hc-uncertainty-badge"
-            type="button"
-            onClick={() => setShowUncPopover((v) => !v)}
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${missBadgeClass(
-              viewportMeanMissPct
-            )}`}
-            title="Rough estimate (not checked against observations) of the chance the actual UTCI differs by more than ±2.0 °C from this projection"
-          >
-            {viewportMeanMissPct >= 45 && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-            <span className="font-mono-num">~{viewportMeanMissPct}% likely off</span>
-            <HelpCircle className="h-3 w-3 opacity-70" />
-          </button>
-        </div>
-
-        {/* Uncertainty Breakdown Popover */}
-        {showUncPopover && (
-          <div className="hc-panel-elevated absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl p-3 text-xs sm:w-80 md:left-[268px]">
-            <div className="mb-1.5 flex items-center justify-between font-bold">
-              <span>Projection Error Likelihood</span>
-              <button
-                type="button"
-                onClick={() => setShowUncPopover(false)}
-                className="text-[11px] opacity-60 hover:opacity-100"
-              >
-                Close
-              </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 text-sm leading-tight">
+            <div id="hc-time-label" className="flex min-w-0 items-center gap-1.5 font-bold">
+              {solar.isDaylight ? (
+                <Sun className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+              )}
+              <span className="truncate">{timeLabel}</span>
             </div>
-            <p className="mb-2 text-[11px] leading-relaxed opacity-80">
-              Probability true UTCI deviates by <strong>&gt; ±2.0 °C</strong> from this projection:
-              <strong className="font-mono-num ml-1">{viewportMeanMissPct}%</strong> (1σ spread ≈ ±
-              <span className="font-mono-num">{viewportMeanSigmaC.toFixed(2)} °C</span>).
-            </p>
-            <div className="hc-subtle-box space-y-1 rounded-lg p-2 text-[11px]">
-              <div className="flex justify-between">
-                <span className="opacity-70">Horizon Source:</span>
-                <span className="font-semibold">
-                  {usedEnsemble ? '51-Member ECMWF Ensemble' : 'Skill-Decay + Cloud Model'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-70">Lead Offset:</span>
-                <span className="font-mono-num font-semibold">
-                  {formatLeadOffset(leadHours)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-70">Map Reliability:</span>
-                <span className="font-semibold">
-                  {viewportMeanMissPct < 20
-                    ? 'High confidence'
-                    : viewportMeanMissPct < 45
-                    ? 'Moderate — track trends'
-                    : 'Low — trend guidance only'}
-                </span>
-              </div>
-            </div>
+            {syncing && <div className="shrink-0 text-xs opacity-80">{COPY.time.syncing}</div>}
           </div>
-        )}
-
-        {/* Scrubber Row */}
-        <div className="flex items-center gap-2.5">
-          <button
-            id="hc-play-btn"
-            type="button"
-            onClick={() => setIsPlaying(!isPlaying)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-            aria-label={isPlaying ? 'Pause forecast timeline' : 'Play forecast timeline'}
-          >
-            {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 ml-0.5" />}
-          </button>
-
-          <div className="min-w-0 flex-1">
-            <input
-              id="hc-time-slider"
-              type="range"
-              min={0}
-              max={Math.max(0, hoursCount - 1)}
-              step={1}
-              value={hourIndex}
-              onChange={(e) => {
-                setIsPlaying(false);
-                setHourIndex(Number(e.target.value));
-              }}
-              className="hc-slider w-full"
-              aria-label="Forecast Hour Slider"
-            />
-            <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-1.5 truncate font-medium">
-                {solar.isDaylight ? (
-                  <Sun className="h-3 w-3 shrink-0 text-amber-500" />
-                ) : (
-                  <Moon className="h-3 w-3 shrink-0 text-sky-400" />
-                )}
-                <span className="truncate">
-                  {timeFormatted.localLabel}
-                </span>
-              </div>
-              <div className="font-mono-num shrink-0 text-[10px] opacity-65">
-                {isFetchingWeather || isComputingWorker ? 'Syncing…' : formatLeadOffset(leadHours)}
-              </div>
-            </div>
-          </div>
+          <input
+            id="hc-time-slider"
+            type="range"
+            min={0}
+            max={Math.max(0, hoursCount - 1)}
+            step={1}
+            value={hourIndex}
+            onChange={(e) => {
+              setIsPlaying(false);
+              setHourIndex(Number(e.target.value));
+            }}
+            className="hc-slider -mt-0.5 block h-6 w-full"
+            aria-label={COPY.time.sliderLabel}
+            aria-valuetext={timeLabel}
+          />
         </div>
       </div>
     </section>

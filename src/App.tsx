@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AboutModal } from './components/AboutModal';
+import { Attribution } from './components/Attribution';
 import { CompareDrawer } from './components/CompareDrawer';
 import { HoverTooltip } from './components/HoverTooltip';
 import { InspectorCard } from './components/InspectorCard';
 import { LayerPanel } from './components/LayerPanel';
+import { LayerSwitch } from './components/LayerSwitch';
 import { LegendHUD } from './components/LegendHUD';
 import { MapCanvas } from './components/MapCanvas';
 import { TimeScrubber } from './components/TimeScrubber';
@@ -22,6 +24,9 @@ export const App: React.FC = () => {
   const toast = useMapStore((s) => s.toast);
   const clearToast = useMapStore((s) => s.clearToast);
   const theme = useMapStore((s) => s.theme);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const closeOptions = useCallback(() => setOptionsOpen(false), []);
+  const toggleOptions = useCallback(() => setOptionsOpen((o) => !o), []);
 
   useEffect(() => {
     document.documentElement.dataset.theme =
@@ -110,22 +115,40 @@ export const App: React.FC = () => {
       />
 
       <TopBar
-        onCaptureSnapshot={handleCaptureSnapshot}
+        optionsOpen={optionsOpen}
+        onToggleOptions={toggleOptions}
         onSelectLocation={handleSelectLocation}
       />
+      <LayerSwitch />
+      <LayerPanel
+        open={optionsOpen}
+        onClose={closeOptions}
+        onCaptureSnapshot={handleCaptureSnapshot}
+      />
 
-      <LayerPanel />
-      <TimeScrubber />
-      <LegendHUD />
+      {/* Bottom stack: place card (phones), key, time slider, credits. They share one column so they never overlap. */}
+      <div
+        id="hc-bottom-dock"
+        className="pointer-events-none fixed inset-x-2.5 top-[112px] bottom-2.5 z-20 flex flex-col justify-end gap-1"
+      >
+        <div className="flex min-h-0 flex-col justify-end gap-1 md:flex-row-reverse md:items-end md:justify-between">
+          <div className="flex min-h-0 w-full flex-col justify-end gap-1 md:max-h-full md:w-[380px] md:shrink-0">
+            <InspectorCard />
+            <LegendHUD />
+          </div>
+          <TimeScrubber />
+        </div>
+        <Attribution />
+      </div>
+
       <HoverTooltip />
-      <InspectorCard />
       <CompareDrawer />
       <AboutModal />
 
       {toast && (
         <div
           role="status"
-          className={`hc-panel-elevated fixed top-[106px] left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold sm:top-[66px] ${
+          className={`hc-panel-elevated fixed top-[112px] left-1/2 z-50 max-w-[92vw] -translate-x-1/2 rounded-full px-4 py-2 text-sm font-semibold ${
             toast.kind === 'error'
               ? 'border-rose-500/40 text-rose-600 dark:text-rose-300'
               : toast.kind === 'warning'

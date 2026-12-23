@@ -1,21 +1,103 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Box,
   Building2,
-  ChevronDown,
-  ChevronUp,
+  Camera,
+  Check,
   Eye,
+  GitCompare,
+  Info,
+  Mountain,
+  Share2,
   SlidersHorizontal,
   Sun,
   TreeDeciduous,
   Umbrella,
+  X,
 } from 'lucide-react';
+import { MAP_THEME_OPTIONS } from '../map/styles';
 import { useMapStore } from '../store/useMapStore';
 import { METRIC_METADATA, METRIC_ORDER } from '../thermal/constants';
 import type { MetricId } from '../thermal/types';
+import { COPY } from './copy';
+import { ForecastControls } from './TimeScrubber';
 
-export const LayerPanel: React.FC = () => {
+interface LayerPanelProps {
+  open: boolean;
+  onClose: () => void;
+  onCaptureSnapshot: () => void;
+}
+
+const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
+
+const Section: React.FC<{ title: string; note?: string; children: React.ReactNode }> = ({
+  title,
+  note,
+  children,
+}) => (
+  <section className="space-y-2">
+    <h3 className="m-0 text-xs font-bold tracking-wider uppercase text-[var(--hc-text-muted)]">{title}</h3>
+    {note && <p className="m-0 text-xs leading-relaxed text-[var(--hc-text-muted)]">{note}</p>}
+    {children}
+  </section>
+);
+
+const Segmented: React.FC<{
+  label: string;
+  options: Array<{ id: string; label: string; active: boolean; onClick: () => void; domId?: string; icon?: React.ReactNode }>;
+}> = ({ label, options }) => (
+  <div
+    role="group"
+    aria-label={label}
+    className="grid gap-1 rounded-xl bg-black/5 p-0.5 dark:bg-white/5"
+    style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+  >
+    {options.map((o) => (
+      <button
+        key={o.id}
+        id={o.domId}
+        type="button"
+        aria-pressed={o.active}
+        onClick={o.onClick}
+        className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${focusRing} ${
+          o.active
+            ? 'bg-slate-900 text-white shadow-sm dark:bg-slate-100 dark:text-slate-900'
+            : 'hover:bg-black/5 dark:hover:bg-white/10'
+        }`}
+      >
+        {o.icon}
+        <span>{o.label}</span>
+      </button>
+    ))}
+  </div>
+);
+
+const ToggleRow: React.FC<{
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}> = ({ id, label, icon, checked, onChange }) => (
+  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm">
+    <span className="flex items-center gap-2">
+      {icon}
+      {label}
+    </span>
+    <input
+      id={id}
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="h-5 w-5 shrink-0 accent-orange-700"
+    />
+  </label>
+);
+
+export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCaptureSnapshot }) => {
   const activeMetric = useMapStore((s) => s.activeMetric);
   const setActiveMetric = useMapStore((s) => s.setActiveMetric);
+  const mapView = useMapStore((s) => s.mapView);
   const colorMode = useMapStore((s) => s.colorMode);
   const setColorMode = useMapStore((s) => s.setColorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
@@ -28,283 +110,339 @@ export const LayerPanel: React.FC = () => {
   const setShowUncertaintyHatch = useMapStore((s) => s.setShowUncertaintyHatch);
   const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
   const setShowNaturalFeatures = useMapStore((s) => s.setShowNaturalFeatures);
+  const showCityOutlines = useMapStore((s) => s.showCityOutlines);
+  const setShowCityOutlines = useMapStore((s) => s.setShowCityOutlines);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const setUhiEnabled = useMapStore((s) => s.setUhiEnabled);
   const exposureMode = useMapStore((s) => s.exposureMode);
   const setExposureMode = useMapStore((s) => s.setExposureMode);
+  const theme = useMapStore((s) => s.theme);
+  const setTheme = useMapStore((s) => s.setTheme);
+  const is3D = useMapStore((s) => s.is3D);
+  const set3D = useMapStore((s) => s.set3D);
+  const terrainEnabled = useMapStore((s) => s.terrainEnabled);
+  const setTerrainEnabled = useMapStore((s) => s.setTerrainEnabled);
+  const compareCount = useMapStore((s) => s.compareLocations.length);
+  const isCompareOpen = useMapStore((s) => s.isCompareOpen);
+  const setCompareOpen = useMapStore((s) => s.setCompareOpen);
+  const setAboutOpen = useMapStore((s) => s.setAboutOpen);
+  const showToast = useMapStore((s) => s.showToast);
 
-  const [collapsedDesktop, setCollapsedDesktop] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
-  const groups: Array<{ key: 'comfort' | 'urban' | 'atmospheric'; title: string }> = [
-    { key: 'comfort', title: 'Human Thermal Comfort' },
-    { key: 'urban', title: 'Urban Morphology' },
-    { key: 'atmospheric', title: 'Atmospheric Baseline' },
-  ];
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
-  const renderPanelContent = () => (
-    <div className="space-y-3">
-      {/* Metric Groups */}
-      {groups.map((grp) => {
-        const items = METRIC_ORDER.filter((id) => METRIC_METADATA[id].group === grp.key);
-        return (
-          <div key={grp.key}>
-            <div className="mb-1 px-1 text-[10px] font-semibold tracking-wider uppercase opacity-55">
-              {grp.title}
+  // Move keyboard focus into the panel when it opens
+  useEffect(() => {
+    if (open) panelRef.current?.focus();
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      showToast('info', 'Link to this map copied');
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      showToast('info', 'The link is in your browser address bar');
+    }
+  };
+
+  const actionBtn = `flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-semibold transition hover:bg-black/5 dark:hover:bg-white/10 ${focusRing}`;
+
+  return (
+    <>
+      {/* Dimmed backdrop on phones only */}
+      <div
+        className="fixed inset-0 z-40 bg-black/40 md:hidden"
+        aria-hidden="true"
+        onClick={onClose}
+      />
+      <div
+        id="hc-options-panel"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-label={COPY.options.title}
+        className="hc-panel-elevated hc-scrollbar fixed inset-x-0 bottom-0 z-50 max-h-[78vh] overflow-y-auto rounded-t-2xl p-4 outline-none md:inset-x-auto md:top-[112px] md:bottom-auto md:left-2.5 md:max-h-[calc(100vh-240px)] md:w-[320px] md:rounded-2xl"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display m-0 flex items-center gap-2 text-base font-bold">
+            <SlidersHorizontal className="h-4 w-4 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+            {COPY.options.title}
+          </h2>
+          <button
+            id="hc-options-close"
+            type="button"
+            onClick={onClose}
+            aria-label={COPY.options.done}
+            className={`flex h-11 min-w-11 items-center justify-center gap-1 rounded-xl px-3 text-sm font-bold hover:bg-black/5 dark:hover:bg-white/10 ${focusRing}`}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+            <span>{COPY.options.done}</span>
+          </button>
+        </div>
+
+        <div className="space-y-5">
+          <Section title={COPY.options.sectionMap}>
+            <ToggleRow
+              id="hc-outlines-toggle"
+              label={COPY.options.outlines}
+              icon={<Building2 className="h-4 w-4 opacity-80" aria-hidden="true" />}
+              checked={showCityOutlines}
+              onChange={setShowCityOutlines}
+            />
+            <ToggleRow
+              id="hc-nature-toggle"
+              label={COPY.options.nature}
+              icon={<TreeDeciduous className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />}
+              checked={showNaturalFeatures}
+              onChange={setShowNaturalFeatures}
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                id="hc-3d-btn"
+                type="button"
+                aria-pressed={is3D}
+                onClick={() => set3D(!is3D)}
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--hc-border-strong)] text-sm font-bold ${focusRing} ${
+                  is3D ? 'bg-orange-600/15 ring-2 ring-orange-700/70 dark:ring-orange-400/80' : ''
+                }`}
+              >
+                <Box className="h-4 w-4" aria-hidden="true" />
+                {COPY.options.threeD}
+              </button>
+              <button
+                id="hc-terrain-btn"
+                type="button"
+                aria-pressed={terrainEnabled}
+                onClick={() => {
+                  const next = !terrainEnabled;
+                  setTerrainEnabled(next);
+                  if (next && !is3D) set3D(true);
+                }}
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--hc-border-strong)] text-sm font-bold ${focusRing} ${
+                  terrainEnabled ? 'bg-orange-600/15 ring-2 ring-orange-700/70 dark:ring-orange-400/80' : ''
+                }`}
+              >
+                <Mountain className="h-4 w-4" aria-hidden="true" />
+                {COPY.options.terrain}
+              </button>
             </div>
+            <div>
+              <div className="mb-1 text-xs font-semibold text-[var(--hc-text-muted)]">{COPY.options.basemap}</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {MAP_THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={theme === opt.id}
+                    onClick={() => setTheme(opt.id)}
+                    className={`flex min-h-11 items-center justify-between gap-1 rounded-xl border px-3 text-left text-sm font-semibold ${focusRing} ${
+                      theme === opt.id
+                        ? 'border-orange-700/60 bg-orange-600/12'
+                        : 'border-[var(--hc-border-strong)]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {theme === opt.id && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Section>
+
+          <Section title={COPY.options.sectionLook}>
+            <Segmented
+              label={COPY.options.sectionLook}
+              options={[
+                {
+                  id: 'continuous',
+                  domId: 'hc-mode-continuous',
+                  label: COPY.options.gradient,
+                  active: colorMode === 'continuous',
+                  onClick: () => setColorMode('continuous'),
+                },
+                {
+                  id: 'categorical',
+                  domId: 'hc-mode-categorical',
+                  label: COPY.options.bands,
+                  active: colorMode === 'categorical',
+                  onClick: () => setColorMode('categorical'),
+                },
+              ]}
+            />
+            <div>
+              <div className="flex items-center justify-between text-sm">
+                <label htmlFor="hc-opacity-slider" className="font-medium">
+                  {COPY.options.opacity}
+                </label>
+                <span className="font-mono-num font-semibold">{Math.round(opacity * 100)}%</span>
+              </div>
+              <input
+                id="hc-opacity-slider"
+                type="range"
+                min={0.15}
+                max={0.95}
+                step={0.05}
+                value={opacity}
+                onChange={(e) => setOpacity(Number(e.target.value))}
+                className="hc-slider block h-8 w-full"
+              />
+            </div>
+            <ToggleRow id="hc-contours-toggle" label={COPY.options.contours} checked={showContours} onChange={setShowContours} />
+            <ToggleRow
+              id="hc-hatch-toggle"
+              label={COPY.options.hatch}
+              checked={showUncertaintyHatch}
+              onChange={setShowUncertaintyHatch}
+            />
+            <ToggleRow
+              id="hc-colorblind-toggle"
+              label={COPY.options.colorblind}
+              icon={<Eye className="h-4 w-4 opacity-80" aria-hidden="true" />}
+              checked={colorblindSafe}
+              onChange={setColorblindSafe}
+            />
+          </Section>
+
+          <Section title={COPY.options.sectionHeatModel}>
+            <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
+              <span className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 opacity-80" aria-hidden="true" />
+                {COPY.options.heatIsland}
+              </span>
+              <button
+                id="hc-uhi-toggle"
+                type="button"
+                role="switch"
+                aria-checked={uhiEnabled}
+                aria-label={COPY.options.heatIsland}
+                onClick={() => setUhiEnabled(!uhiEnabled)}
+                className={`min-h-11 min-w-16 rounded-xl px-3 text-sm font-bold transition ${focusRing} ${
+                  uhiEnabled
+                    ? 'bg-orange-700 text-white'
+                    : 'bg-slate-300 text-slate-900 dark:bg-slate-700 dark:text-slate-100'
+                }`}
+              >
+                {uhiEnabled ? COPY.options.on : COPY.options.off}
+              </button>
+            </div>
+            <Segmented
+              label={COPY.options.exposure}
+              options={[
+                {
+                  id: 'sun',
+                  domId: 'hc-exposure-sun',
+                  label: COPY.options.exposureSun,
+                  active: exposureMode === 'sun',
+                  onClick: () => setExposureMode('sun'),
+                  icon: <Sun className="h-4 w-4 text-amber-600" aria-hidden="true" />,
+                },
+                {
+                  id: 'shade',
+                  domId: 'hc-exposure-shade',
+                  label: COPY.options.exposureShade,
+                  active: exposureMode === 'shade',
+                  onClick: () => setExposureMode('shade'),
+                  icon: <Umbrella className="h-4 w-4 text-sky-600" aria-hidden="true" />,
+                },
+              ]}
+            />
+          </Section>
+
+          <Section title={COPY.options.sectionForecast} note={COPY.options.horizonHint}>
+            <ForecastControls />
+          </Section>
+
+          <Section title={COPY.options.sectionExpertMeasures} note={COPY.options.sectionExpertNote}>
             <div className="space-y-1">
-              {items.map((id: MetricId) => {
+              {METRIC_ORDER.map((id: MetricId) => {
                 const meta = METRIC_METADATA[id];
-                const active = activeMetric === id;
+                const active = mapView === 'feels_like' && activeMetric === id;
                 return (
                   <button
                     key={id}
                     id={`hc-layer-${id}`}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setActiveMetric(id)}
-                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                    className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm transition ${focusRing} ${
                       active
-                        ? 'bg-orange-600/14 font-semibold text-orange-700 ring-1 ring-orange-600/35 dark:text-orange-300'
+                        ? 'bg-orange-600/14 font-bold text-orange-900 ring-1 ring-orange-700/50 dark:text-orange-200'
                         : 'hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
                     <span className="truncate">{meta.name}</span>
-                    <span className="font-mono-num ml-2 shrink-0 text-[10px] opacity-60">
-                      {meta.unit}
-                    </span>
+                    <span className="font-mono-num ml-2 shrink-0 text-xs opacity-80">{meta.unit}</span>
                   </button>
                 );
               })}
             </div>
-          </div>
-        );
-      })}
+          </Section>
 
-      {/* Urban Heat Island & Exposure Controls */}
-      <div className="hc-subtle-box space-y-2 rounded-xl p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold">
-            <Building2 className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
-            <span>Urban Heat Island</span>
-          </div>
-          <button
-            id="hc-uhi-toggle"
-            type="button"
-            role="switch"
-            aria-checked={uhiEnabled}
-            onClick={() => setUhiEnabled(!uhiEnabled)}
-            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
-              uhiEnabled
-                ? 'bg-orange-600 text-white'
-                : 'bg-slate-300 text-slate-800 dark:bg-slate-700 dark:text-slate-200'
-            }`}
-          >
-            {uhiEnabled ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div>
-          <div className="mb-1 text-[10px] font-medium opacity-65">Exposure Context</div>
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-black/5 p-0.5 text-[11px] font-semibold dark:bg-white/5">
-            <button
-              id="hc-exposure-sun"
-              type="button"
-              onClick={() => setExposureMode('sun')}
-              className={`flex items-center justify-center gap-1 rounded-md py-1 transition ${
-                exposureMode === 'sun'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                  : 'opacity-65 hover:opacity-100'
-              }`}
-            >
-              <Sun className="h-3 w-3 text-amber-500" />
-              Open Sun
-            </button>
-            <button
-              id="hc-exposure-shade"
-              type="button"
-              onClick={() => setExposureMode('shade')}
-              className={`flex items-center justify-center gap-1 rounded-md py-1 transition ${
-                exposureMode === 'shade'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                  : 'opacity-65 hover:opacity-100'
-              }`}
-            >
-              <Umbrella className="h-3 w-3 text-sky-500" />
-              Shade Preview
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Render Mode & Visual Controls */}
-      <div className="space-y-2.5 border-t border-black/10 pt-2.5 dark:border-white/10">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-black/5 p-0.5 text-[11px] font-semibold dark:bg-white/5">
-          <button
-            id="hc-mode-continuous"
-            type="button"
-            onClick={() => setColorMode('continuous')}
-            className={`rounded-md py-1 transition ${
-              colorMode === 'continuous'
-                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                : 'opacity-65 hover:opacity-100'
-            }`}
-          >
-            Gradient
-          </button>
-          <button
-            id="hc-mode-categorical"
-            type="button"
-            onClick={() => setColorMode('categorical')}
-            className={`rounded-md py-1 transition ${
-              colorMode === 'categorical'
-                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                : 'opacity-65 hover:opacity-100'
-            }`}
-          >
-            Stress Bands
-          </button>
-        </div>
-
-        <div>
-          <div className="mb-1 flex items-center justify-between text-[11px]">
-            <span className="font-medium opacity-75">Overlay Opacity</span>
-            <span className="font-mono-num font-semibold">{Math.round(opacity * 100)}%</span>
-          </div>
-          <input
-            id="hc-opacity-slider"
-            type="range"
-            min={0.15}
-            max={0.95}
-            step={0.05}
-            value={opacity}
-            onChange={(e) => setOpacity(Number(e.target.value))}
-            className="hc-slider w-full"
-            aria-label="Heatmap Opacity"
-          />
-        </div>
-
-        <div className="space-y-1.5 text-xs">
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="flex items-center gap-1.5 opacity-85">
-              <TreeDeciduous className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Parks, Water & Nature
-            </span>
-            <input
-              id="hc-nature-toggle"
-              type="checkbox"
-              checked={showNaturalFeatures}
-              onChange={(e) => setShowNaturalFeatures(e.target.checked)}
-              className="h-3.5 w-3.5 accent-emerald-600"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="flex items-center gap-1.5 opacity-85">
-              <SlidersHorizontal className="h-3.5 w-3.5 opacity-65" />
-              Isoline Contours
-            </span>
-            <input
-              id="hc-contours-toggle"
-              type="checkbox"
-              checked={showContours}
-              onChange={(e) => setShowContours(e.target.checked)}
-              className="h-3.5 w-3.5 accent-orange-600"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="flex items-center gap-1.5 opacity-85">
-              <SlidersHorizontal className="h-3.5 w-3.5 opacity-65" />
-              Uncertainty Hatching
-            </span>
-            <input
-              id="hc-hatch-toggle"
-              type="checkbox"
-              checked={showUncertaintyHatch}
-              onChange={(e) => setShowUncertaintyHatch(e.target.checked)}
-              className="h-3.5 w-3.5 accent-orange-600"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="flex items-center gap-1.5 opacity-85">
-              <Eye className="h-3.5 w-3.5 opacity-65" />
-              Colorblind-Safe Scale
-            </span>
-            <input
-              id="hc-colorblind-toggle"
-              type="checkbox"
-              checked={colorblindSafe}
-              onChange={(e) => setColorblindSafe(e.target.checked)}
-              className="h-3.5 w-3.5 accent-orange-600"
-            />
-          </label>
-        </div>
-      </div>
-    </div>
-  );
-
-  return (
-    <>
-      {/* Desktop Floating Panel */}
-      <aside className="fixed top-[66px] left-2.5 z-20 hidden w-[252px] md:block">
-        <div className="hc-panel rounded-2xl">
-          <button
-            type="button"
-            onClick={() => setCollapsedDesktop((c) => !c)}
-            className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold tracking-wide uppercase"
-          >
-            <span className="flex items-center gap-2">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
-              Thermal Layers
-            </span>
-            {collapsedDesktop ? (
-              <ChevronDown className="h-4 w-4 opacity-60" />
-            ) : (
-              <ChevronUp className="h-4 w-4 opacity-60" />
-            )}
-          </button>
-
-          {!collapsedDesktop && (
-            <div className="hc-scrollbar max-h-[calc(100vh-255px)] overflow-y-auto px-3 pb-3">
-              {renderPanelContent()}
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {/* Mobile Compact Pill + Bottom Sheet */}
-      <div className="fixed bottom-[152px] left-2.5 z-20 md:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          className="hc-panel flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-orange-600" />
-          <span>{METRIC_METADATA[activeMetric].shortName}</span>
-          {uhiEnabled && <span className="rounded bg-orange-600/15 px-1 text-[10px]">+UHI</span>}
-        </button>
-      </div>
-
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/40 md:hidden">
-          <div className="hc-panel-elevated hc-scrollbar max-h-[75vh] w-full overflow-y-auto rounded-t-2xl p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-bold tracking-wider uppercase">
-                Thermal Layers & Controls
-              </span>
+          <Section title={COPY.options.sectionMore}>
+            <div className="space-y-0.5">
               <button
+                id="hc-compare-btn"
                 type="button"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-2.5 py-1 text-xs font-semibold opacity-75"
+                onClick={() => setCompareOpen(!isCompareOpen)}
+                className={actionBtn}
               >
-                Done
+                <GitCompare className="h-4 w-4 text-sky-700 dark:text-sky-400" aria-hidden="true" />
+                <span className="flex-1 text-left">{COPY.options.compare}</span>
+                {compareCount > 0 && (
+                  <span className="font-mono-num rounded-full bg-sky-700 px-2 text-xs font-bold text-white">
+                    {compareCount}
+                  </span>
+                )}
+              </button>
+              <button id="hc-share-btn" type="button" onClick={handleShareLink} className={actionBtn}>
+                {copiedLink ? (
+                  <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                ) : (
+                  <Share2 className="h-4 w-4 opacity-80" aria-hidden="true" />
+                )}
+                <span className="flex-1 text-left">{COPY.options.share}</span>
+              </button>
+              <button
+                id="hc-export-btn"
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onCaptureSnapshot();
+                }}
+                className={actionBtn}
+              >
+                <Camera className="h-4 w-4 opacity-80" aria-hidden="true" />
+                <span className="flex-1 text-left">{COPY.options.export}</span>
+              </button>
+              <button
+                id="hc-about-btn"
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setAboutOpen(true);
+                }}
+                className={actionBtn}
+              >
+                <Info className="h-4 w-4 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+                <span className="flex-1 text-left">{COPY.options.about}</span>
               </button>
             </div>
-            {renderPanelContent()}
-          </div>
+          </Section>
         </div>
-      )}
+      </div>
     </>
   );
 };
