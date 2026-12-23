@@ -16,6 +16,12 @@ zoom. They tell us how hot the hour is, not which neighbourhood is hotter. So th
 `src/thermal/fine.ts` interpolates the raw weather to each land cell, runs the existing urban heat
 model on that cell, then computes the chosen metric.
 
+**The forecast sets the level; land data only redistributes it.** The ~9 km forecast already
+averages over the city's own land, so the solver subtracts the effect of the typical metro land cell.
+Dense blocks read above the forecast and green areas below it, and the metro as a whole stays at the
+forecast. Adding every cell's full effect would warm the whole metro and could push it into a higher
+PAGASA level.
+
 A third input, **satellite surface heat**, is a separate view. It is measured, does not change by the
 hour, and is ground and roof temperature, not what people feel. It never feeds the forecast layers
 until it has been calibrated.
@@ -41,7 +47,7 @@ Total download budget: 600 KB. Many users are on prepaid data.
 
 ## Functions in `src/thermal/fine.ts`
 ```ts
-createFineSolver(land: FineLandGrid): FineSolver;
+createFineSolver(land: FineLandGrid, reference = typicalLandCell(land)): FineSolver;
 interface FineSolver {
   land: FineLandGrid;
   /** One hour, one metric. Same physics as runThermalGridComputation. */
