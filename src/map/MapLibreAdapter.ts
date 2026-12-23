@@ -830,7 +830,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 ],
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.16)' : 'rgba(22, 163, 74, 0.17)',
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -845,7 +845,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 'source-layer': 'park',
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(74, 222, 128, 0.18)' : 'rgba(21, 128, 61, 0.16)',
+                  'fill-color': dark ? 'rgba(74, 222, 128, 0.05)' : 'rgba(21, 128, 61, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -890,7 +890,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                 filter: ['in', ['get', 'kind'], ['literal', greenKinds]],
                 layout: { visibility: natVis },
                 paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.17)' : 'rgba(22, 163, 74, 0.17)',
+                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
                 },
               },
               firstLabelLayerId
@@ -916,7 +916,8 @@ export class MapLibreAdapter implements BasemapAdapter {
           }
         }
 
-        // Water bodies glaze + crisp shoreline outline
+        // Water bodies are drawn nearly solid: heat over open sea helps nobody, and a clear coastline
+        // makes the map readable. It also hides the edge of the neighbourhood grid over the bay.
         if (!map.getLayer(NAT_WATER_FILL_ID)) {
           map.addLayer(
             {
@@ -926,7 +927,7 @@ export class MapLibreAdapter implements BasemapAdapter {
               'source-layer': 'water',
               layout: { visibility: natVis },
               paint: {
-                'fill-color': dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(14, 165, 233, 0.18)',
+                'fill-color': dark ? 'rgba(15, 40, 64, 0.94)' : 'rgba(176, 208, 226, 0.94)',
               },
             },
             firstLabelLayerId

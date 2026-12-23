@@ -274,7 +274,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   activeMetric: hashInit.metric ?? 'heat_index',
   colorMode: 'continuous',
   colorblindSafe: false,
-  opacity: 0.68,
+  opacity: 0.8,
   showContours: false,
   showUncertaintyHatch: true,
   showNaturalFeatures: true,

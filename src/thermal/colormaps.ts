@@ -43,23 +43,24 @@ export function utciContinuousColor(valueC: number): [number, number, number] {
 
 /**
  * Heat index ramp anchored to PAGASA levels. Each level runs through a wide lightness range so
- * neighbourhood differences of 1–2 °C stay visible inside one level, and the colour family
- * changes at the level edge.
+ * neighbourhood differences of 1–2 °C stay visible inside one level. The colour family changes at
+ * the level edge, and a level never starts so pale that it looks cooler than the level below.
  */
 const HEAT_INDEX_STOPS: readonly ColorStop[] = [
   { value: -20, rgb: [49, 27, 146] },
   { value: 0, rgb: [56, 140, 235] },
   { value: 15, rgb: [110, 205, 210] },
   { value: 26.5, rgb: [134, 199, 154] },
-  { value: 26.501, rgb: [254, 243, 160] },
-  { value: 32.5, rgb: [250, 204, 21] },
-  { value: 32.501, rgb: [253, 186, 60] },
-  { value: 37, rgb: [240, 130, 20] },
-  { value: 41.5, rgb: [214, 84, 10] },
-  { value: 41.501, rgb: [230, 48, 48] },
-  { value: 51.5, rgb: [150, 20, 40] },
-  { value: 51.501, rgb: [120, 20, 60] },
-  { value: 56, rgb: [70, 8, 45] },
+  { value: 26.501, rgb: [255, 250, 200] },
+  { value: 32.5, rgb: [252, 211, 50] },
+  { value: 32.501, rgb: [255, 176, 78] },
+  { value: 37, rgb: [232, 112, 22] },
+  { value: 41.5, rgb: [158, 52, 4] },
+  { value: 41.501, rgb: [226, 38, 48] },
+  { value: 46.5, rgb: [178, 14, 42] },
+  { value: 51.5, rgb: [112, 6, 34] },
+  { value: 51.501, rgb: [112, 18, 104] },
+  { value: 56, rgb: [58, 6, 62] },
 ];
 
 /** Satellite surface heat uses its own purple-to-yellow family so it never reads as a danger level. */
