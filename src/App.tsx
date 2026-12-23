@@ -8,6 +8,8 @@ import { LayerPanel } from './components/LayerPanel';
 import { LayerSwitch } from './components/LayerSwitch';
 import { LegendHUD } from './components/LegendHUD';
 import { MapCanvas } from './components/MapCanvas';
+import { MapPeek } from './components/MapPeek';
+import { PinButton } from './components/PinButton';
 import { TimeScrubber } from './components/TimeScrubber';
 import { TopBar } from './components/TopBar';
 import type { GeocodeMatch } from './data/geocoder';
@@ -110,7 +112,7 @@ export const App: React.FC = () => {
         e.preventDefault();
         s.setIsPlaying(!s.isPlaying);
       } else if (e.key === 'Enter' && target instanceof HTMLCanvasElement) {
-        inspectorFnRef.current?.(s.viewportCenter);
+        s.requestPin(s.viewportCenter);
       } else if (e.key === '3') {
         s.set3D(!s.is3D);
       } else if (e.key.toLowerCase() === 'u') {
@@ -184,6 +186,7 @@ export const App: React.FC = () => {
       >
         <div className="flex min-h-0 flex-col justify-end gap-1 md:flex-row-reverse md:items-end md:justify-between">
           <div className="flex min-h-0 w-full flex-col justify-end gap-1 md:max-h-full md:w-[380px] md:shrink-0">
+            <PinButton />
             <InspectorCard />
             <LegendHUD />
           </div>
@@ -193,6 +196,7 @@ export const App: React.FC = () => {
       </div>
 
       <HoverTooltip />
+      <MapPeek />
       <CompareDrawer />
       <AboutModal />
 

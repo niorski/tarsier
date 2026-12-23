@@ -14,8 +14,13 @@ export const HoverTooltip: React.FC = () => {
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
 
+  const peek = useMapStore((s) => s.peek);
+
   // Touch screens send a fake pointer move on tap; the card already shows the value
   if (!hover || !window.matchMedia('(hover: hover)').matches) return null;
+
+  // The readout of a tapped spot already says it
+  if (peek && Math.hypot(peek.point[0] - hover.point[0], peek.point[1] - hover.point[1]) < 60) return null;
 
   const isGround = mapView === 'surface_heat';
   const isLevels = !isGround && activeMetric === 'heat_index';

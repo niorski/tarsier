@@ -2,7 +2,7 @@
 
 ## Goal
 Tarsier is a heat map first. At a glance, an ordinary person sees **where** it is hot in Metro
-Manila. Tapping a spot shows the numbers. Tapping again shows why it is hotter or cooler there.
+Manila. Tapping a spot shows its number; pinning it opens the details and why it is hotter or cooler there.
 
 ## Why a second grid
 Regional weather nodes are ~25 km apart with the whole metro in view, and ~9.5 km apart at street

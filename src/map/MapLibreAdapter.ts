@@ -2,9 +2,12 @@ import {
   Map as MapLibreMap,
   Marker,
   setWorkerUrl,
+  type FilterSpecification,
   type GeoJSONSource,
+  type LayerSpecification,
   type MapMouseEvent,
 } from 'maplibre-gl';
+import { ensureGreenPattern, GREEN_CASING_COLOR, GREEN_LINE_COLOR, GREEN_PATTERN_ID } from './greenPattern';
 
 const workerHref =
   typeof window !== 'undefined'
@@ -49,14 +52,14 @@ const CONTOUR_LINE_LAYER_ID = 'tarsier-contours-line';
 const CONTOUR_LABEL_LAYER_ID = 'tarsier-contours-label';
 const NAT_GREENSPACE_FILL_ID = 'tarsier-nat-greenspace-fill';
 const NAT_GREENSPACE_LINE_ID = 'tarsier-nat-greenspace-outline';
-const NAT_PARK_FILL_ID = 'tarsier-nat-park-fill';
+const NAT_GREENSPACE_CASING_ID = 'tarsier-nat-greenspace-casing';
 const NAT_WATER_FILL_ID = 'tarsier-nat-water-fill';
 const NAT_WATER_LINE_ID = 'tarsier-nat-water-outline';
 const NAT_WATERWAY_LINE_ID = 'tarsier-nat-waterway';
 const NAT_LAYER_IDS = [
   NAT_GREENSPACE_FILL_ID,
+  NAT_GREENSPACE_CASING_ID,
   NAT_GREENSPACE_LINE_ID,
-  NAT_PARK_FILL_ID,
   NAT_WATER_FILL_ID,
   NAT_WATER_LINE_ID,
   NAT_WATERWAY_LINE_ID,
@@ -83,6 +86,20 @@ const STYLE_LOAD_TIMEOUT_MS = 3500;
 
 export interface MapLibreAdapterOptions {
   onFatalFallback?: (reason: string) => void;
+}
+
+function viewKey(map: MapLibreMap): string {
+  const c = map.getCenter();
+  const { clientWidth, clientHeight } = map.getContainer();
+  return [
+    c.lng.toFixed(6),
+    c.lat.toFixed(6),
+    map.getZoom().toFixed(3),
+    map.getPitch().toFixed(1),
+    map.getBearing().toFixed(1),
+    clientWidth,
+    clientHeight,
+  ].join();
 }
 
 export class MapLibreAdapter implements BasemapAdapter {
@@ -120,7 +137,8 @@ export class MapLibreAdapter implements BasemapAdapter {
   private settledCbs = new Set<(bounds: ViewportBounds) => void>();
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
-  private clickCbs = new Set<(lngLat: [number, number]) => void>();
+  private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
+  private viewChangeCbs = new Set<() => void>();
 
   constructor(options?: MapLibreAdapterOptions) {
     this.onFatalFallbackCb = options?.onFatalFallback ?? null;
@@ -409,7 +427,16 @@ export class MapLibreAdapter implements BasemapAdapter {
       });
 
       map.on('click', (ev: MapMouseEvent) => {
-        this.clickCbs.forEach((cb) => cb([ev.lngLat.lng, ev.lngLat.lat]));
+        this.clickCbs.forEach((cb) => cb([ev.lngLat.lng, ev.lngLat.lat], [ev.point.x, ev.point.y]));
+      });
+
+      // MapLibre also announces moves that change nothing (a no-op ease or resize): skip those
+      let lastView = viewKey(map);
+      map.on('move', () => {
+        const view = viewKey(map);
+        if (view === lastView) return;
+        lastView = view;
+        this.viewChangeCbs.forEach((cb) => cb());
       });
 
       if (map.isStyleLoaded()) {
@@ -440,6 +467,7 @@ export class MapLibreAdapter implements BasemapAdapter {
     this.styleReadyCbs.clear();
     this.moveCbs.clear();
     this.clickCbs.clear();
+    this.viewChangeCbs.clear();
     try {
       this.map?.remove();
     } catch {
@@ -751,7 +779,12 @@ export class MapLibreAdapter implements BasemapAdapter {
     return () => this.moveCbs.delete(cb);
   }
 
-  onClick(cb: (lngLat: [number, number]) => void): () => void {
+  onViewChange(cb: () => void): () => void {
+    this.viewChangeCbs.add(cb);
+    return () => this.viewChangeCbs.delete(cb);
+  }
+
+  onClick(cb: (lngLat: [number, number], point: [number, number]) => void): () => void {
     this.clickCbs.add(cb);
     return () => this.clickCbs.delete(cb);
   }
@@ -814,115 +847,65 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Scalar thermal layer setup failed:', err);
     }
 
-    // 2. Lightweight Greenspaces, Parks, Water Bodies & Rivers overlay above heatmap (zero extra HTTP calls)
+    // 2. Lightweight Green Spaces, Water Bodies & Rivers overlay above heatmap
     try {
       const natVis = this.naturalFeaturesVisible ? 'visible' : 'none';
-      const hasOpenMapTiles = Boolean(style?.sources && 'openmaptiles' in style.sources);
       const hasProtomaps = Boolean(style?.sources && 'protomaps' in style.sources);
-      const natSourceId = hasOpenMapTiles ? 'openmaptiles' : hasProtomaps ? 'protomaps' : null;
-
-      if (natSourceId) {
-        // Greenspace & Forest canopy tint + crisp edge
-        if (hasOpenMapTiles) {
-          if (!map.getLayer(NAT_GREENSPACE_FILL_ID)) {
-            map.addLayer(
-              {
-                id: NAT_GREENSPACE_FILL_ID,
-                type: 'fill',
-                source: natSourceId,
-                'source-layer': 'landcover',
-                filter: [
-                  'in',
-                  ['get', 'class'],
-                  ['literal', ['wood', 'grass', 'wetland']],
-                ],
-                layout: { visibility: natVis },
-                paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
-                },
-              },
-              firstLabelLayerId
-            );
-          }
-          if (!map.getLayer(NAT_PARK_FILL_ID)) {
-            map.addLayer(
-              {
-                id: NAT_PARK_FILL_ID,
-                type: 'fill',
-                source: natSourceId,
-                'source-layer': 'park',
-                layout: { visibility: natVis },
-                paint: {
-                  'fill-color': dark ? 'rgba(74, 222, 128, 0.05)' : 'rgba(21, 128, 61, 0.05)',
-                },
-              },
-              firstLabelLayerId
-            );
-          }
-          if (!map.getLayer(NAT_GREENSPACE_LINE_ID)) {
-            map.addLayer(
-              {
-                id: NAT_GREENSPACE_LINE_ID,
-                type: 'line',
-                source: natSourceId,
-                'source-layer': 'park',
-                minzoom: 9,
-                layout: { visibility: natVis },
-                paint: {
-                  'line-color': dark ? 'rgba(74, 222, 128, 0.55)' : 'rgba(21, 128, 61, 0.52)',
-                  'line-width': 1.0,
-                },
-              },
-              firstLabelLayerId
-            );
-          }
-        } else if (hasProtomaps) {
-          const greenKinds = [
-            'wood',
-            'forest',
-            'grass',
-            'park',
-            'meadow',
-            'garden',
-            'nature_reserve',
-            'national_park',
-            'wetland',
-          ];
-          if (!map.getLayer(NAT_GREENSPACE_FILL_ID)) {
-            map.addLayer(
-              {
-                id: NAT_GREENSPACE_FILL_ID,
-                type: 'fill',
-                source: natSourceId,
-                'source-layer': 'landuse',
-                filter: ['in', ['get', 'kind'], ['literal', greenKinds]],
-                layout: { visibility: natVis },
-                paint: {
-                  'fill-color': dark ? 'rgba(52, 211, 153, 0.05)' : 'rgba(22, 163, 74, 0.05)',
-                },
-              },
-              firstLabelLayerId
-            );
-          }
-          if (!map.getLayer(NAT_GREENSPACE_LINE_ID)) {
-            map.addLayer(
-              {
-                id: NAT_GREENSPACE_LINE_ID,
-                type: 'line',
-                source: natSourceId,
-                'source-layer': 'landuse',
-                minzoom: 9,
-                filter: ['in', ['get', 'kind'], ['literal', ['park', 'nature_reserve', 'national_park', 'forest']]],
-                layout: { visibility: natVis },
-                paint: {
-                  'line-color': dark ? 'rgba(74, 222, 128, 0.52)' : 'rgba(21, 128, 61, 0.48)',
-                  'line-width': 1.0,
-                },
-              },
-              firstLabelLayerId
-            );
-          }
+      const hasOpenMapTiles = !hasProtomaps;
+      let natSourceId = hasProtomaps ? 'protomaps' : 'openmaptiles';
+      if (!style?.sources || !(natSourceId in style.sources)) {
+        // The dark (CARTO) and plain raster basemaps have no such source: bring our own.
+        // It is optional; its errors never change the basemap.
+        natSourceId = EXTRA_OFM_SOURCE_ID;
+        if (!map.getSource(EXTRA_OFM_SOURCE_ID)) {
+          map.addSource(EXTRA_OFM_SOURCE_ID, { type: 'vector', url: OPENFREEMAP_TILEJSON_URL });
         }
+      }
+
+      {
+        // Green spaces: outline plus small trees. No colour fill, so the heat under them stays readable.
+        ensureGreenPattern(map);
+        const greenLayer = hasOpenMapTiles ? 'landcover' : 'landuse';
+        const greenFilter: FilterSpecification = hasOpenMapTiles
+          ? [
+              'any',
+              ['==', ['get', 'class'], 'wood'],
+              ['in', ['get', 'subclass'], ['literal', ['park', 'garden', 'golf_course', 'village_green', 'mangrove']]],
+            ]
+          : [
+              'in',
+              ['get', 'kind'],
+              ['literal', ['wood', 'forest', 'park', 'garden', 'golf_course', 'nature_reserve', 'national_park']],
+            ];
+        const addGreen = (id: string, layer: Pick<LayerSpecification, 'type' | 'paint'> & { minzoom?: number }) => {
+          if (map.getLayer(id)) return;
+          map.addLayer(
+            {
+              id,
+              source: natSourceId,
+              'source-layer': greenLayer,
+              filter: greenFilter,
+              layout: { visibility: natVis },
+              ...layer,
+            } as LayerSpecification,
+            firstLabelLayerId
+          );
+        };
+        addGreen(NAT_GREENSPACE_FILL_ID, { type: 'fill', paint: { 'fill-pattern': GREEN_PATTERN_ID } });
+        addGreen(NAT_GREENSPACE_CASING_ID, {
+          type: 'line',
+          paint: {
+            'line-color': GREEN_CASING_COLOR,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.8, 14, 3.6],
+          },
+        });
+        addGreen(NAT_GREENSPACE_LINE_ID, {
+          type: 'line',
+          paint: {
+            'line-color': GREEN_LINE_COLOR,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 14, 1.8],
+          },
+        });
 
         // Water bodies are drawn nearly solid: heat over open sea helps nobody, and a clear coastline
         // makes the map readable. It also hides the edge of the neighbourhood grid over the bay.

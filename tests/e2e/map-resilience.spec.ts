@@ -114,6 +114,7 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
       await expect(page.locator('#hc-legend-needle')).toBeVisible({ timeout: 15_000 });
 
       await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+      await page.click('#hc-peek-pin-btn');
       await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 10_000 });
       await expect(page.locator('#hc-card-level')).toBeVisible();
     }

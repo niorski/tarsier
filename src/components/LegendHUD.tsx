@@ -357,9 +357,10 @@ export const LegendHUD: React.FC = () => {
               className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-black/10 pt-2 dark:border-white/15"
             >
               <span className="flex items-center gap-1.5">
-                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-                  <circle cx="8" cy="6.2" r="4.3" fill="#16A34A" fillOpacity="0.85" />
-                  <rect x="7" y="9.8" width="2" height="4" rx="0.5" fill="#15803D" />
+                <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" aria-hidden="true">
+                  <rect x="1" y="1" width="14" height="14" rx="3" fill="#fff" stroke="#0B4F2A" strokeWidth="1.4" />
+                  <circle cx="8" cy="6.4" r="3" fill="#0B4F2A" />
+                  <rect x="7.4" y="9" width="1.2" height="3.4" fill="#0B4F2A" />
                 </svg>
                 {COPY.legend.natureStrip.parks}
               </span>

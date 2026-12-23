@@ -69,7 +69,8 @@ export interface BasemapAdapter {
   setThermalOverlay(input: ThermalGridOverlayInput | null): void;
   onViewportSettled(cb: (bounds: ViewportBounds) => void): () => void;
   onPointerMove(cb: (lngLat: [number, number] | null) => void): () => void;
-  onClick(cb: (lngLat: [number, number]) => void): () => void;
+  onClick(cb: (lngLat: [number, number], point: [number, number]) => void): () => void;
+  onViewChange(cb: () => void): () => void;
 }
 ```
 

@@ -197,6 +197,11 @@ export interface MapStoreState {
 
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
+  /** Small readout left by a tap; it is not a pin. `readout` is null where there is no data. */
+  peek: { lngLat: [number, number]; point: [number, number]; readout: HoverReadout | null } | null;
+  /** The next tap drops the pin */
+  isPlacingPin: boolean;
+  pinRequest: { lngLat: [number, number]; seq: number } | null;
   inspected: InspectedLocationData | null;
   inspectorTab: 'going_out' | 'uhi';
   compareLocations: SavedCompareLocation[];
@@ -244,6 +249,9 @@ export interface MapStoreState {
   showToast: (kind: ToastNotice['kind'], message: string) => void;
   clearToast: () => void;
   setHoverReadout: (hover: HoverReadout | null) => void;
+  setPeek: (peek: MapStoreState['peek']) => void;
+  setPlacingPin: (on: boolean) => void;
+  requestPin: (lngLat: [number, number]) => void;
   setInspected: (data: InspectedLocationData | null) => void;
   setInspectorTab: (tab: 'going_out' | 'uhi') => void;
   pinInspectedToCompare: () => void;
@@ -302,6 +310,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   toast: null,
 
   hoverReadout: null,
+  peek: null,
+  isPlacingPin: false,
+  pinRequest: null,
   inspected: null,
   inspectorTab: 'going_out',
   compareLocations: [],
@@ -359,6 +370,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   showToast: (kind, message) => set({ toast: { id: Date.now(), kind, message } }),
   clearToast: () => set({ toast: null }),
   setHoverReadout: (hoverReadout) => set({ hoverReadout }),
+  setPeek: (peek) => set({ peek }),
+  setPlacingPin: (isPlacingPin) => set({ isPlacingPin, peek: null }),
+  requestPin: (lngLat) => set((s) => ({ pinRequest: { lngLat, seq: (s.pinRequest?.seq ?? 0) + 1 } })),
   setInspected: (inspected) => set({ inspected }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
   setAboutOpen: (isAboutOpen) => set({ isAboutOpen }),

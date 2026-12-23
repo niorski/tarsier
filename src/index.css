@@ -172,3 +172,8 @@ input[type='range'].hc-slider:focus-visible::-webkit-slider-thumb {
   outline: 2px solid var(--hc-text);
   outline-offset: 2px;
 }
+
+/* While placing a pin the map shows where it will land */
+.hc-placing-pin canvas {
+  cursor: crosshair !important;
+}

@@ -31,7 +31,7 @@ export const COPY = {
     expertInfoClose: 'Hide scale details',
     hatchKey: 'Grey cross-hatch: next to missing data or outside what the formula can handle. Treat those values as unreliable.',
     natureStrip: {
-      parks: 'Parks and woods',
+      parks: 'Green spaces: parks, woods, golf courses',
       water: 'Water and rivers',
       high: 'Higher ground',
     },
@@ -81,7 +81,7 @@ export const COPY = {
     sectionForecast: 'Forecast range',
     sectionMore: 'More',
     outlines: 'City outlines',
-    nature: 'Parks, water and nature',
+    nature: 'Green spaces and water',
     contours: 'Contour lines',
     hatch: 'Hatching where data is unreliable',
     colorblind: 'Colour-blind friendly colours',
@@ -109,8 +109,17 @@ export const COPY = {
     likelyOffInfo:
       'A rough guess, not checked against weather stations. The further ahead you look, the less sure the forecast is.',
   },
+  pin: {
+    button: 'Pin a place',
+    buttonHint: 'Choose a spot to pin and see its details',
+    placing: 'Tap the map to place the pin',
+    cancel: 'Cancel',
+    here: 'Pin here',
+    readoutLabel: 'Heat at the spot you tapped',
+    noValue: 'No data here',
+  },
   card: {
-    ariaLabel: 'Details for the place you tapped',
+    ariaLabel: 'Details for the pinned place',
     close: 'Close',
     heatIndexLabel: 'Feels like',
     groundNote: 'Ground and roof temperature, not what you feel.',
@@ -164,7 +173,7 @@ export const COPY = {
   compare: {
     title: 'Compare places',
     intro: 'Up to 3 places, over the whole forecast range. Values are how hot it feels (heat index).',
-    empty: 'Tap a place on the map, open its details and choose "Save to compare".',
+    empty: 'Pin a place on the map, open its details and choose "Save to compare".',
     place: 'Place',
     hottest: 'Hottest',
     coolest: 'Coolest',

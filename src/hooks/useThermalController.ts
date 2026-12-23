@@ -19,7 +19,7 @@ import type {
   ViewportBounds,
 } from '../map/BasemapAdapter';
 import { formatHeatIndex, formatTemp } from '../utils/format';
-import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
+import { useMapStore, type HoverReadout, type InspectedLocationData } from '../store/useMapStore';
 import { FineFrameLoader } from './fineFrameLoader';
 import { METRIC_METADATA } from '../thermal/constants';
 import { blendedMorphologyAt, explainFinePoint, sampleFine, typicalLandCell } from '../thermal/fine';
@@ -72,6 +72,11 @@ function formatClock(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+interface MapPoint {
+  lngLat: [number, number];
+  point: [number, number];
+}
+
 function withinBounds(p: [number, number], b: [number, number, number, number]): boolean {
   return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
 }
@@ -113,7 +118,7 @@ export function useThermalController(
     () => workerRef.current,
     () => {
       pushFineOverlay();
-      if (lastPointerInfoRef.current) updateHoverFromPointer(lastPointerInfoRef.current);
+      refreshReadouts();
     }
   );
 
@@ -141,6 +146,7 @@ export function useThermalController(
   const viewportZoom = useMapStore((s) => s.viewportZoom);
   const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
   const flyToRequest = useMapStore((s) => s.flyToRequest);
+  const pinRequest = useMapStore((s) => s.pinRequest);
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
@@ -200,14 +206,8 @@ export function useThermalController(
     return { val, utciVal, uhiVal, missVal };
   }
 
-  function updateHoverFromPointer(
-    info: { lngLat: [number, number]; point: [number, number] } | null
-  ) {
-    if (!info) {
-      useMapStore.getState().setHoverReadout(null);
-      return;
-    }
-
+  /** What the map shows at a point, exactly as coloured there; null where there is no data. */
+  function readMapAt(info: MapPoint): HoverReadout | null {
     const s = useMapStore.getState();
     let lng = info.lngLat[0];
     while (lng < -180) lng += 360;
@@ -217,12 +217,9 @@ export function useThermalController(
     if (s.mapView === 'surface_heat') {
       const heat = s.fineStatus === 'ready' ? metroDataRef.current?.surfaceHeat : null;
       const value = heat ? sampleFine(heat, heat.rankPct, lng, lat) : null;
-      s.setHoverReadout(
-        value === null
-          ? null
-          : { lngLat: [lng, lat], point: info.point, value, utciC: NaN, uhiDeltaC: 0, missProbabilityPct: 0 }
-      );
-      return;
+      return value === null
+        ? null
+        : { lngLat: [lng, lat], point: info.point, value, utciC: NaN, uhiDeltaC: 0, missProbabilityPct: 0 };
     }
 
     // Prefer high-resolution regional grid; seamlessly fall back to global backdrop outside bounds
@@ -248,22 +245,30 @@ export function useThermalController(
       );
     }
 
-    if (!hit) {
-      useMapStore.getState().setHoverReadout(null);
-      return;
-    }
+    if (!hit) return null;
 
     const frame = visibleFineFrame();
     const fineVal = frame ? sampleFine(frame, frame.values, lng, lat) : null;
     const value = fineVal ?? hit.val;
-    useMapStore.getState().setHoverReadout({
+    return {
       lngLat: [lng, lat],
       point: info.point,
       value,
       utciC: s.activeMetric === 'utci' ? value : hit.utciVal,
       uhiDeltaC: hit.uhiVal,
       missProbabilityPct: Math.round(hit.missVal),
-    });
+    };
+  }
+
+  function updateHoverFromPointer(info: MapPoint | null) {
+    useMapStore.getState().setHoverReadout(info && readMapAt(info));
+  }
+
+  /** After the map data or the hour changed: bring the hover label and the tap readout up to date. */
+  function refreshReadouts() {
+    if (lastPointerInfoRef.current) updateHoverFromPointer(lastPointerInfoRef.current);
+    const { peek, setPeek } = useMapStore.getState();
+    if (peek) setPeek({ ...peek, readout: readMapAt(peek) });
   }
 
   // 1. Initialize dedicated Thermal Web Worker with automatic main-thread fallback
@@ -292,9 +297,7 @@ export function useThermalController(
             if (msg.result.jobId === globalJobCounterRef.current) {
               globalGridRef.current = msg.result;
               pushFrameToAdapter(useMapStore.getState().hourIndex);
-              if (lastPointerInfoRef.current) {
-                updateHoverFromPointer(lastPointerInfoRef.current);
-              }
+              refreshReadouts();
             }
           } else if (msg.result.jobId === jobCounterRef.current) {
             pendingWorkerReqRef.current = null;
@@ -360,9 +363,7 @@ export function useThermalController(
     });
 
     pushFrameToAdapter(safeIdx);
-    if (lastPointerInfoRef.current) {
-      updateHoverFromPointer(lastPointerInfoRef.current);
-    }
+    refreshReadouts();
     refreshInspected();
   }
 
@@ -810,10 +811,14 @@ export function useThermalController(
       }
     });
 
-    const unsubClick = adapter.onClick((lngLat) => {
-      inspectCoordinate(lngLat);
-      // On phones the card covers the lower half: keep the tapped spot visible above it
-      if (window.innerWidth < 768) adapter.keepVisible(lngLat, { top: 0.18, bottom: 0.44 });
+    // A plain tap only reads the map. A pin is dropped when asked for: "Pin a place", then tap.
+    const unsubClick = adapter.onClick((lngLat, point) => {
+      const s = useMapStore.getState();
+      if (s.isPlacingPin) dropPin(lngLat);
+      else s.setPeek({ lngLat, point, readout: readMapAt({ lngLat, point }) });
+    });
+    const unsubViewChange = adapter.onViewChange(() => {
+      if (useMapStore.getState().peek) useMapStore.getState().setPeek(null);
     });
 
     return () => {
@@ -827,8 +832,17 @@ export function useThermalController(
       unsubStyleReady();
       unsubMove();
       unsubClick();
+      unsubViewChange();
     };
   }, [isReady, mountVersion]);
+
+  /** Drops the pin and opens its card. */
+  function dropPin(lngLat: [number, number]) {
+    useMapStore.getState().setPlacingPin(false);
+    void inspectCoordinate(lngLat);
+    // On phones the card covers the lower half: keep the pin visible above it
+    if (window.innerWidth < 768) adapterRef.current?.keepVisible(lngLat, { top: 0.18, bottom: 0.44 });
+  }
 
   // 3. Point Inspector builder (instant grid preview + single-point exact Open-Meteo refinement)
   async function inspectCoordinate(lngLat: [number, number], customName?: string) {
@@ -1174,6 +1188,10 @@ export function useThermalController(
     }
   }, [flyToRequest]);
 
+  useEffect(() => {
+    if (pinRequest) dropPin(pinRequest.lngLat);
+  }, [pinRequest]);
+
   // GPU-only frame update (< 1 ms, zero network calls)
   useEffect(() => {
     const grid = computedGridRef.current;
@@ -1185,9 +1203,7 @@ export function useThermalController(
       });
     }
     pushFrameToAdapter(hourIndex);
-    if (lastPointerInfoRef.current) {
-      updateHoverFromPointer(lastPointerInfoRef.current);
-    }
+    refreshReadouts();
   }, [activeMetric, mapView, fineStatus, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
 
   // City outlines (re-applied after a style switch or adapter failover by the adapter's own replay)

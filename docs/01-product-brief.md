@@ -37,7 +37,7 @@ Because consumer apps (Google Maps / Apple Maps) do not allow third-party plugin
    - Instant layer switching without re-fetching weather data for the current viewport.
 5. **Click / Hover Thermal Inspector**
    - Hovering shows a crisp live readout (`UTCI 36.4 °C — Strong Heat Stress`).
-   - Clicking/tapping drops a pin and opens a compact **Thermal Breakdown Card** showing all constituent variables at that coordinate (`Air Temp`, `MRT`, `RH`, `Wind 10 m`, `Solar GHI/DNI`, `UTCI + Stress Category`, and a mini 24h UTCI sparkline).
+   - Clicking/tapping shows the value there; "Pin here" or the "Pin a place" button drops a pin and opens a compact **Thermal Breakdown Card** showing all constituent variables at that coordinate (`Air Temp`, `MRT`, `RH`, `Wind 10 m`, `Solar GHI/DNI`, `UTCI + Stress Category`, and a mini 24h UTCI sparkline).
 6. **Honest Resolution & Validity Guardrails**
    - Clearly indicates when a metric is out of polynomial validity bounds (clamped + badge) or when zoom exceeds weather-grid resolution ("Regional weather scale (~1–11 km); street-level shading arrives in v2").
 
