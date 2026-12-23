@@ -16,6 +16,8 @@ import type {
   ThermalGridOverlayInput,
   ViewportBounds,
 } from './BasemapAdapter';
+import { CITY_CASING_EXTRA_PX, cityLineWidth, cityOutlineStyle, cityRings } from './cityOutline';
+import { fineFieldToRGBA, isValidFineField, samePackedInput } from './fineField';
 import { isDarkMapTheme } from './styles';
 
 const MAX_MERCATOR_LAT = 85.051129;
@@ -129,6 +131,12 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private latestGlobalOverlay: ThermalGridOverlayInput | null = null;
   private thermalCanvas: HTMLCanvasElement | null = null;
   private globalThermalCanvas: HTMLCanvasElement | null = null;
+  private latestFine: ThermalGridOverlayInput | null = null;
+  private fineCanvas: HTMLCanvasElement | null = null;
+  private fineImage: ImageData | null = null;
+  /** Viewport-sized scratch canvas, only allocated when regional and fine fields overlap */
+  private blendCanvas: HTMLCanvasElement | null = null;
+  private cityRingList: Array<{ pts: number[][]; bbox: [number, number, number, number] }> = [];
   private latestContours: ContourCollection | null = null;
   private currentPins: MapPin[] = [];
 
@@ -229,6 +237,9 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.thermalCanvas = null;
     this.globalThermalCanvas = null;
     this.latestGlobalOverlay = null;
+    this.fineCanvas = null;
+    this.fineImage = null;
+    this.blendCanvas = null;
   }
 
   setStyle(theme: MapTheme): void {
@@ -309,12 +320,64 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.scheduleRender();
   }
 
-  setFineOverlay(_input: ThermalGridOverlayInput | null): void {
-    // Contract stub: see docs/07-metro-manila-heatmap.md
+  /**
+   * The fine field is painted once at its own resolution (one canvas pixel per cell, premultiplied
+   * on draw so NaN cells cannot bleed colour) and scaled with the browser's bilinear filter.
+   */
+  setFineOverlay(input: ThermalGridOverlayInput | null): void {
+    if (!isValidFineField(input)) {
+      this.latestFine = null;
+      this.fineCanvas = null;
+      this.fineImage = null;
+      this.blendCanvas = null;
+      this.scheduleRender();
+      return;
+    }
+    const sameCells = samePackedInput(this.latestFine, input) && this.fineCanvas !== null;
+    const sameLook =
+      this.latestFine !== null &&
+      this.latestFine.colorMode === input.colorMode &&
+      this.latestFine.colorblindSafe === input.colorblindSafe;
+    this.latestFine = input;
+    if (!(sameCells && sameLook)) this.paintFineCanvas(input);
+    this.scheduleRender();
   }
 
-  setCityBoundaries(_geojson: CityBoundaryCollection | null, _theme: MapTheme): void {
-    // Contract stub: see docs/07-metro-manila-heatmap.md
+  private paintFineCanvas(input: ThermalGridOverlayInput): void {
+    const canvas = this.fineCanvas ?? document.createElement('canvas');
+    if (canvas.width !== input.width || canvas.height !== input.height) {
+      canvas.width = input.width;
+      canvas.height = input.height;
+      this.fineImage = null;
+    }
+    const octx = canvas.getContext('2d');
+    if (!octx) {
+      this.fineCanvas = null;
+      return;
+    }
+    const image = this.fineImage ?? octx.createImageData(input.width, input.height);
+    const lut = buildColormapLUT(input.metricId, input.colorMode, input.colorblindSafe);
+    fineFieldToRGBA(input, lut, image.data);
+    octx.putImageData(image, 0, 0);
+    this.fineImage = image;
+    this.fineCanvas = canvas;
+  }
+
+  setCityBoundaries(geojson: CityBoundaryCollection | null, _theme: MapTheme): void {
+    this.cityRingList = cityRings(geojson).map((ring) => {
+      let w = Infinity;
+      let s = Infinity;
+      let e = -Infinity;
+      let n = -Infinity;
+      for (const [lng, lat] of ring) {
+        if (lng! < w) w = lng!;
+        if (lng! > e) e = lng!;
+        if (lat! < s) s = lat!;
+        if (lat! > n) n = lat!;
+      }
+      return { pts: ring, bbox: [w, s, e, n] as [number, number, number, number] };
+    });
+    this.scheduleRender();
   }
 
   setNaturalFeaturesVisible(_visible: boolean): void {
@@ -957,29 +1020,11 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     ctx.restore();
   }
 
-  private renderNow(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-
-    ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-
-    const dark = isDarkMapTheme(this.currentTheme);
-    ctx.fillStyle = dark ? '#0F172A' : '#E8ECEF';
-    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
-
-    // 1. Base map tiles (no labels)
-    this.drawTileLayer(ctx, baseTileUrl, baseLayerMaxZoom(this.currentTheme));
-
-    // 2. Seamless global thermal backdrop + feathered detail field strictly BELOW labels
+  private drawRegional(ctx: CanvasRenderingContext2D, worldSize: number, cx: number, cy: number): void {
     const activeOpacity = Math.max(
       0,
       Math.min(1, this.latestOverlay?.opacity ?? this.latestGlobalOverlay?.opacity ?? 0.68)
     );
-    const worldSize = this.getWorldSize();
-    const cx = lngToWorldX(this.center[0], worldSize);
-    const cy = latToWorldY(this.center[1], worldSize);
-
     if (this.latestGlobalOverlay && this.globalThermalCanvas) {
       const [gW, gS, gE, gN] = this.latestGlobalOverlay.bounds;
       const gx0 = lngToWorldX(gW, worldSize) - cx + this.cssWidth / 2;
@@ -1014,9 +1059,152 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         ctx.restore();
       }
     }
+  }
+
+  /**
+   * Regional field plus fine field. Where both exist the regional field is drawn into a scratch layer,
+   * the fine field's alpha is cut out of it (destination-out) and the fine colours are added back
+   * ('lighter', premultiplied). The result equals mix(regional, fine, fineAlpha): inside the fine
+   * field only the fine field shows at its own opacity, and it blends to regional across the edge fade.
+   */
+  private drawHeat(ctx: CanvasRenderingContext2D, worldSize: number, cx: number, cy: number): void {
+    const fine = this.latestFine;
+    const fineCanvas = this.fineCanvas;
+    let rect: [number, number, number, number] | null = null;
+    if (fine && fineCanvas) {
+      const [west, south, east, north] = fine.bounds;
+      const x0 = lngToWorldX(west, worldSize) - cx + this.cssWidth / 2;
+      const x1 = lngToWorldX(east, worldSize) - cx + this.cssWidth / 2;
+      const y0 = latToWorldY(north, worldSize) - cy + this.cssHeight / 2;
+      const y1 = latToWorldY(south, worldSize) - cy + this.cssHeight / 2;
+      const onScreen = x1 > 0 && x0 < this.cssWidth && y1 > 0 && y0 < this.cssHeight;
+      if (x1 > x0 && y1 > y0 && onScreen) rect = [x0, y0, x1 - x0, y1 - y0];
+    }
+
+    const hasRegional = Boolean(
+      (this.latestOverlay && this.thermalCanvas) ||
+        (this.latestGlobalOverlay && this.globalThermalCanvas)
+    );
+
+    if (!rect || !fine || !fineCanvas) {
+      if (hasRegional) this.drawRegional(ctx, worldSize, cx, cy);
+      return;
+    }
+
+    const fineOpacity = Math.max(0, Math.min(1, fine.opacity));
+    const draw = (target: CanvasRenderingContext2D) => {
+      target.imageSmoothingEnabled = true;
+      target.imageSmoothingQuality = 'high';
+      target.drawImage(fineCanvas, rect[0], rect[1], rect[2], rect[3]);
+    };
+
+    if (!hasRegional) {
+      ctx.save();
+      ctx.globalAlpha = fineOpacity;
+      draw(ctx);
+      ctx.restore();
+      return;
+    }
+
+    const layer = this.blendCanvas ?? document.createElement('canvas');
+    const pw = Math.max(1, Math.round(this.cssWidth * this.dpr));
+    const ph = Math.max(1, Math.round(this.cssHeight * this.dpr));
+    if (layer.width !== pw || layer.height !== ph) {
+      layer.width = pw;
+      layer.height = ph;
+    }
+    this.blendCanvas = layer;
+    const lctx = layer.getContext('2d');
+    if (!lctx) {
+      this.drawRegional(ctx, worldSize, cx, cy);
+      return;
+    }
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.clearRect(0, 0, pw, ph);
+    lctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawRegional(lctx, worldSize, cx, cy);
+
+    lctx.save();
+    lctx.globalCompositeOperation = 'destination-out';
+    lctx.globalAlpha = 1;
+    draw(lctx);
+    lctx.globalCompositeOperation = 'lighter';
+    lctx.globalAlpha = fineOpacity;
+    draw(lctx);
+    lctx.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
+  }
+
+  private drawCityOutlines(ctx: CanvasRenderingContext2D): void {
+    if (this.cityRingList.length === 0) return;
+    const style = cityOutlineStyle(this.currentTheme);
+    const worldSize = this.getWorldSize();
+    const cx = lngToWorldX(this.center[0], worldSize);
+    const cy = latToWorldY(this.center[1], worldSize);
+    const halfW = this.cssWidth / 2;
+    const halfH = this.cssHeight / 2;
+    const width = cityLineWidth(this.zoom);
+
+    const visible = this.cityRingList.filter((r) => {
+      const x0 = lngToWorldX(r.bbox[0], worldSize) - cx + halfW;
+      const x1 = lngToWorldX(r.bbox[2], worldSize) - cx + halfW;
+      const y0 = latToWorldY(r.bbox[3], worldSize) - cy + halfH;
+      const y1 = latToWorldY(r.bbox[1], worldSize) - cy + halfH;
+      return x1 > -8 && x0 < this.cssWidth + 8 && y1 > -8 && y0 < this.cssHeight + 8;
+    });
+    if (visible.length === 0) return;
+
+    const path = new Path2D();
+    for (const ring of visible) {
+      ring.pts.forEach(([lng, lat], i) => {
+        const x = lngToWorldX(lng!, worldSize) - cx + halfW;
+        const y = latToWorldY(lat!, worldSize) - cy + halfH;
+        if (i === 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
+      });
+      path.closePath();
+    }
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = style.casing;
+    ctx.lineWidth = width + CITY_CASING_EXTRA_PX;
+    ctx.stroke(path);
+    ctx.strokeStyle = style.line;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
+    ctx.restore();
+  }
+
+  private renderNow(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    const dark = isDarkMapTheme(this.currentTheme);
+    ctx.fillStyle = dark ? '#0F172A' : '#E8ECEF';
+    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+
+    // 1. Base map tiles (no labels)
+    this.drawTileLayer(ctx, baseTileUrl, baseLayerMaxZoom(this.currentTheme));
+
+    // 2. Regional overlay, then the fine field over it, both strictly BELOW labels
+    const worldSize = this.getWorldSize();
+    const cx = lngToWorldX(this.center[0], worldSize);
+    const cy = latToWorldY(this.center[1], worldSize);
+    this.drawHeat(ctx, worldSize, cx, cy);
 
     // 3. Isoline contours (above heatmap, below labels)
     this.drawContours(ctx);
+
+    // 3b. City outlines (above the heat field and contours, below labels)
+    this.drawCityOutlines(ctx);
 
     // 4. Label-only map tiles strictly ON TOP of thermal overlay
     this.drawTileLayer(ctx, labelTileUrl, 16);
