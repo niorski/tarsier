@@ -105,7 +105,7 @@ thermal-maps/
 │   │   ├── mrt.ts                   # Outdoor SolarCal / Thorsson-style MRT from GHI/DNI/DHI + Ta
 │   │   ├── utci.ts                  # Bröde (2012) 210-term polynomial + validity clamping/flags
 │   │   ├── indices.ts               # Heat Index (Rothfusz), Apparent Temp, Outdoor WBGT
-│   │   ├── colormaps.ts             # Continuous & discrete RGBA LUT generators (256-entry textures)
+│   │   ├── colormaps.ts             # Continuous & discrete RGBA LUT generators (1024-entry textures)
 │   │   ├── interpolate.ts           # Bilinear/bicubic point sampling & Marching Squares contours
 │   │   └── worker.ts                # Web Worker entry point for batch grid computation
 │   ├── data/

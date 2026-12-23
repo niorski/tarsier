@@ -1,5 +1,5 @@
 import type { ContourCollection } from '../thermal/interpolate';
-import type { BuildingFootprint, ColorRenderMode, MetricId, UrbanMorphologyCell } from '../thermal/types';
+import type { BuildingFootprint, ColorRenderMode, ScalarId, UrbanMorphologyCell } from '../thermal/types';
 import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 
 export type MapTheme = 'light' | 'detailed' | 'dark' | 'satellite';
@@ -21,11 +21,27 @@ export interface ThermalGridOverlayInput {
   height: number;
   values: Float32Array; // Row-major canonical scalar values (row 0 = south, row H-1 = north)
   missProbabilityPct: Float32Array | null;
-  metricId: MetricId;
+  /**
+   * Per-cell 1/0 mask of values computed outside the formula's valid domain (UTCI only).
+   * Renderers hatch these cells; cells next to missing data are hatched as well.
+   */
+  flagged: Uint8Array | null;
+  metricId: ScalarId;
   colorMode: ColorRenderMode;
   colorblindSafe: boolean;
   opacity: number;
   showUncertaintyHatch: boolean;
+}
+
+export interface CityBoundaryCollection {
+  type: 'FeatureCollection';
+  features: Array<{
+    type: 'Feature';
+    properties: { name: string; psgc: string };
+    geometry:
+      | { type: 'Polygon'; coordinates: number[][][] }
+      | { type: 'MultiPolygon'; coordinates: number[][][][] };
+  }>;
 }
 
 export interface MapPin {
@@ -47,6 +63,8 @@ export interface BasemapAdapter {
   unmount(): void;
   setStyle(theme: MapTheme): void;
   flyTo(lngLat: [number, number], zoom?: number): void;
+  /** Pans just enough that a point sits between `top` and `bottom` (fractions of the map height). */
+  keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void;
   set3DMode(enabled: boolean): void;
   setTerrainEnabled(enabled: boolean): void;
   setSunPosition(azimuthDeg: number, altitudeDeg: number): void;
@@ -54,6 +72,14 @@ export interface BasemapAdapter {
     input: ThermalGridOverlayInput | null,
     globalBackdrop?: ThermalGridOverlayInput | null
   ): void;
+  /**
+   * High-resolution field (Metro Manila) drawn over the regional overlay and under labels.
+   * `bounds` are outer cell edges and values sit at cell centres. NaN cells are transparent,
+   * and the outer edge fades out so there is no visible box.
+   */
+  setFineOverlay(input: ThermalGridOverlayInput | null): void;
+  /** City (LGU) outlines, drawn over the heat field and under labels. */
+  setCityBoundaries(geojson: CityBoundaryCollection | null, theme: MapTheme): void;
   setNaturalFeaturesVisible(visible: boolean): void;
   setContours(geojson: ContourCollection | null, theme: MapTheme): void;
   setBuildingShadows(geojson: { type: 'FeatureCollection'; features: unknown[] } | null): void;

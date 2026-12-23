@@ -1,20 +1,31 @@
 import { useEffect, useRef } from 'react';
 import {
-  buildClimatologyFallbackGrid,
-  buildClimatologyFallbackPoint,
-} from '../data/climatologyFallback';
-import {
   buildGlobalBackdropGrid,
   buildSnappedGrid,
   isViewportInsideGridCore,
   type SnappedGridSpec,
 } from '../data/gridSnap';
+import {
+  findCityName,
+  loadMetroManila,
+  touchesMetroManila,
+  type MetroManilaData,
+} from '../data/metroManila';
 import { openMeteoProvider, RateLimitError } from '../data/openMeteoProvider';
-import type { BasemapAdapter, MapPin, ViewportBounds } from '../map/BasemapAdapter';
+import type {
+  BasemapAdapter,
+  MapPin,
+  ThermalGridOverlayInput,
+  ViewportBounds,
+} from '../map/BasemapAdapter';
+import { formatHeatIndex, formatTemp } from '../utils/format';
 import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
-import { computeGoingOutAdvice, computeLivabilityProfile } from '../thermal/advisory';
+import { FineFrameLoader } from './fineFrameLoader';
 import { METRIC_METADATA } from '../thermal/constants';
+import { blendedMorphologyAt, explainFinePoint, sampleFine, typicalLandCell } from '../thermal/fine';
+import type { FineFrame } from '../thermal/fineTypes';
 import { computeAuxiliaryIndices } from '../thermal/indices';
+import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
 import {
   generateIsolineContours,
   interpolateBilinearMercator,
@@ -24,11 +35,10 @@ import { computeSolarMRT } from '../thermal/mrt';
 import { getSolarPosition } from '../thermal/solar';
 import type { HourlyThermalPoint, MetricId, ProjectionHorizon } from '../thermal/types';
 import { computeUrbanHeatIsland } from '../thermal/uhi';
-import { computeForecastUncertainty, projectClimateHorizon } from '../thermal/uncertainty';
+import { computeForecastUncertainty } from '../thermal/uncertainty';
 import { computeUTCI } from '../thermal/utci';
 import { runThermalGridComputation } from '../thermal/worker';
 import type {
-  ClimateDeltaGridPayload,
   ComputedThermalGrid,
   EnsembleSpreadGridPayload,
   RawWeatherGridPayload,
@@ -37,11 +47,15 @@ import type {
 } from '../thermal/workerTypes';
 
 const VIEWPORT_DEBOUNCE_MS = 450;
+/** Below this zoom the metro is a dot, so its ~100 m detail is not loaded */
+const METRO_DETAIL_MIN_ZOOM = 8;
 
 function getContourLevelsForMetric(metricId: MetricId): number[] {
   switch (metricId) {
     case 'utci':
       return [-27, -13, 0, 9, 26, 32, 38, 46];
+    case 'heat_index':
+      return [27, 33, 42, 52];
     case 'uhi_delta':
       return [0, 1, 2, 3, 4];
     case 'mrt':
@@ -54,10 +68,12 @@ function getContourLevelsForMetric(metricId: MetricId): number[] {
   }
 }
 
-function horizonFamilyOf(h: ProjectionHorizon | null): string {
-  if (!h) return '';
-  if (h === '48h' || h === '2035' || h === '2050') return '48h-family';
-  return h;
+function formatClock(epochMs: number): string {
+  return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function withinBounds(p: [number, number], b: [number, number, number, number]): boolean {
+  return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
 }
 
 export function useThermalController(
@@ -80,14 +96,26 @@ export function useThermalController(
 
   const lastGridSpecRef = useRef<SnappedGridSpec | null>(null);
   const lastFetchedHorizonRef = useRef<ProjectionHorizon | null>(null);
-  const lastGlobalHorizonFamilyRef = useRef<string>('');
+  const lastGlobalHorizonRef = useRef<ProjectionHorizon | null>(null);
   const lastWeatherRef = useRef<RawWeatherGridPayload | null>(null);
+  /** When lastWeatherRef's forecast was fetched (epoch ms) */
+  const lastWeatherFetchedAtRef = useRef<number | null>(null);
   const lastGlobalWeatherRef = useRef<RawWeatherGridPayload | null>(null);
   const lastEnsembleRef = useRef<EnsembleSpreadGridPayload | null>(null);
-  const lastClimateDeltaRef = useRef<ClimateDeltaGridPayload | null>(null);
   const computedGridRef = useRef<ComputedThermalGrid | null>(null);
   const globalGridRef = useRef<ComputedThermalGrid | null>(null);
+  /** Weather the open card was built from */
+  const inspectedWeatherRef = useRef<RawWeatherGridPayload | null>(null);
   const lastShadowSignatureRef = useRef<string>('');
+  const metroDataRef = useRef<MetroManilaData | null>(null);
+  const fineLoaderRef = useRef<FineFrameLoader | null>(null);
+  fineLoaderRef.current ??= new FineFrameLoader(
+    () => workerRef.current,
+    () => {
+      pushFineOverlay();
+      if (lastPointerInfoRef.current) updateHoverFromPointer(lastPointerInfoRef.current);
+    }
+  );
 
   // Subscribe to store slices
   const theme = useMapStore((s) => s.theme);
@@ -97,15 +125,21 @@ export function useThermalController(
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
   const opacity = useMapStore((s) => s.opacity);
+  const tempUnit = useMapStore((s) => s.tempUnit);
   const showContours = useMapStore((s) => s.showContours);
   const showUncertaintyHatch = useMapStore((s) => s.showUncertaintyHatch);
   const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const exposureMode = useMapStore((s) => s.exposureMode);
+  const mapView = useMapStore((s) => s.mapView);
+  const showCityOutlines = useMapStore((s) => s.showCityOutlines);
+  const fineStatus = useMapStore((s) => s.fineStatus);
   const horizon = useMapStore((s) => s.horizon);
-  const climateScenario = useMapStore((s) => s.climateScenario);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const isPlaying = useMapStore((s) => s.isPlaying);
+  const viewportCenter = useMapStore((s) => s.viewportCenter);
+  const viewportZoom = useMapStore((s) => s.viewportZoom);
+  const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
   const flyToRequest = useMapStore((s) => s.flyToRequest);
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
@@ -180,6 +214,17 @@ export function useThermalController(
     while (lng > 180) lng -= 360;
     const lat = info.lngLat[1];
 
+    if (s.mapView === 'surface_heat') {
+      const heat = s.fineStatus === 'ready' ? metroDataRef.current?.surfaceHeat : null;
+      const value = heat ? sampleFine(heat, heat.rankPct, lng, lat) : null;
+      s.setHoverReadout(
+        value === null
+          ? null
+          : { lngLat: [lng, lat], point: info.point, value, utciC: NaN, uhiDeltaC: 0, missProbabilityPct: 0 }
+      );
+      return;
+    }
+
     // Prefer high-resolution regional grid; seamlessly fall back to global backdrop outside bounds
     let hit = computedGridRef.current
       ? sampleFromGrid(
@@ -208,11 +253,14 @@ export function useThermalController(
       return;
     }
 
+    const frame = visibleFineFrame();
+    const fineVal = frame ? sampleFine(frame, frame.values, lng, lat) : null;
+    const value = fineVal ?? hit.val;
     useMapStore.getState().setHoverReadout({
       lngLat: [lng, lat],
       point: info.point,
-      value: hit.val,
-      utciC: hit.utciVal,
+      value,
+      utciC: s.activeMetric === 'utci' ? value : hit.utciVal,
       uhiDeltaC: hit.uhiVal,
       missProbabilityPct: Math.round(hit.missVal),
     });
@@ -227,7 +275,15 @@ export function useThermalController(
       workerRef.current = worker;
       worker.onmessage = (ev: MessageEvent<ThermalWorkerResponse>) => {
         const msg = ev.data;
+        if (msg.type === 'fine-computed') {
+          fineLoaderRef.current?.handleFrame(msg.frame);
+          return;
+        }
         if (msg.type === 'error') {
+          if (fineLoaderRef.current?.handleError(msg.jobId)) {
+            useMapStore.setState({ fineStatus: 'error' });
+            return;
+          }
           useMapStore.getState().setStatusFlags({ isComputingWorker: false });
           return;
         }
@@ -250,6 +306,7 @@ export function useThermalController(
         console.warn('[Tarsier] Thermal Web Worker failed — switching to main-thread calculation');
         worker.terminate();
         workerRef.current = null;
+        fineLoaderRef.current?.handleWorkerLost();
         const pending = pendingWorkerReqRef.current;
         pendingWorkerReqRef.current = null;
         if (pending && pending.jobId === jobCounterRef.current) {
@@ -274,7 +331,7 @@ export function useThermalController(
     // Pick initial hour closest to current UTC hour when first loading
     let currentHourIdx = store.hourIndex;
     if (store.hourlyIsoUtc.length === 0 && result.timestampsUtcMs.length > 0) {
-      const nowMs = Date.now();
+      const nowMs = Math.max(Date.now(), store.linkedUtcMs ?? 0);
       let bestIdx = 0;
       let bestDiff = Infinity;
       for (let i = 0; i < result.timestampsUtcMs.length; i++) {
@@ -294,7 +351,6 @@ export function useThermalController(
       hourlyIsoUtc: result.hourlyIsoUtc,
       timestampsUtcMs: Array.from(result.timestampsUtcMs),
       usedEnsemble: result.usedEnsemble,
-      usedCmip6: Boolean(result.usedCmip6),
       viewportMeanMissPct: Math.round(result.hourlyMeanMissPct[safeIdx] ?? 12),
       viewportMeanSigmaC: Number((result.hourlyMeanSigmaC[safeIdx] ?? 1.1).toFixed(2)),
     });
@@ -307,15 +363,155 @@ export function useThermalController(
     if (lastPointerInfoRef.current) {
       updateHoverFromPointer(lastPointerInfoRef.current);
     }
+    refreshInspected();
+  }
+
+  /**
+   * Rebuilds the open card when the data under it changed, so it never disagrees with the map.
+   * Outside Metro Manila the card has its own exact forecast, which a map move does not change.
+   */
+  function refreshInspected(landChanged = false) {
+    const cur = useMapStore.getState().inspected;
+    const weather = lastWeatherRef.current;
+    if (!cur) return;
+    if (!landChanged) {
+      if (!weather || weather === inspectedWeatherRef.current) return;
+      const onMap =
+        metroDataRef.current &&
+        blendedMorphologyAt(metroDataRef.current.land, cur.lngLat[0], cur.lngLat[1]) &&
+        withinBounds(cur.lngLat, weather.bounds);
+      const wrongRange = !cur.isRefining && cur.timeline.length !== weather.timestampsUtcMs.length;
+      if (!onMap && !wrongRange) return;
+    } else if (!touchesMetroManila(cur.lngLat[0], cur.lngLat[1], cur.lngLat[0], cur.lngLat[1])) {
+      return;
+    }
+    void inspectCoordinate(cur.lngLat, cur.name);
+  }
+
+  /** Drops the regional grid (e.g. no data for this view) and redraws without it. */
+  function clearDetailGrid() {
+    computedGridRef.current = null;
+    lastWeatherRef.current = null;
+    lastWeatherFetchedAtRef.current = null;
+    lastGridSpecRef.current = null;
+    lastEnsembleRef.current = null;
+    fineLoaderRef.current?.clear();
+    pushFrameToAdapter(useMapStore.getState().hourIndex, false);
+  }
+
+  /** Neighbourhood frame matching the metric on screen (an older hour may show briefly). */
+  function visibleFineFrame(): FineFrame | null {
+    const { fineStatus, activeMetric } = useMapStore.getState();
+    // Zoomed out or failed: a frame from earlier would stay behind at the wrong hour
+    if (fineStatus !== 'ready') return null;
+    const frame = fineLoaderRef.current?.visible() ?? null;
+    return frame && frame.metric === activeMetric ? frame : null;
+  }
+
+  function pushFineOverlay() {
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+    const state = useMapStore.getState();
+    const heat = metroDataRef.current?.surfaceHeat;
+    const look = {
+      missProbabilityPct: null,
+      colorblindSafe: state.colorblindSafe,
+      opacity: state.opacity,
+      showUncertaintyHatch: state.showUncertaintyHatch,
+    };
+    let overlay: ThermalGridOverlayInput | null = null;
+    if (state.mapView === 'surface_heat') {
+      if (heat && state.fineStatus === 'ready') {
+        overlay = {
+          ...look,
+          bounds: heat.bounds,
+          width: heat.width,
+          height: heat.height,
+          values: heat.rankPct,
+          flagged: null,
+          metricId: 'surface_heat',
+          colorMode: 'continuous',
+        };
+      }
+    } else {
+      const frame = visibleFineFrame();
+      if (frame) {
+        overlay = {
+          ...look,
+          bounds: frame.bounds,
+          width: frame.width,
+          height: frame.height,
+          values: frame.values,
+          flagged: frame.flagged,
+          metricId: frame.metric,
+          colorMode: state.colorMode,
+        };
+      }
+    }
+    adapter.setFineOverlay(overlay);
+  }
+
+  /** Asks for the neighbourhood frame of the current hour and metric (no network). */
+  function requestFineFrame(hourIdx: number) {
+    const weather = lastWeatherRef.current;
+    const state = useMapStore.getState();
+    if (!weather || state.mapView !== 'feels_like' || state.fineStatus !== 'ready') return;
+    fineLoaderRef.current?.request({
+      weather,
+      hourIndex: Math.max(0, Math.min(weather.timestampsUtcMs.length - 1, hourIdx)),
+      metric: state.activeMetric,
+      uhiEnabled: state.uhiEnabled,
+      exposureMode: state.exposureMode,
+    });
+  }
+
+  /** Loads the static neighbourhood files the first time the view reaches Metro Manila. */
+  function ensureMetroData(vp: ViewportBounds) {
+    const inView =
+      vp.zoom >= METRO_DETAIL_MIN_ZOOM && touchesMetroManila(vp.west, vp.south, vp.east, vp.north);
+    const store = useMapStore;
+    if (!inView) {
+      store.setState({ fineStatus: 'outside' });
+      return;
+    }
+    if (metroDataRef.current) {
+      store.setState({ fineStatus: 'ready' });
+      return;
+    }
+    if (store.getState().fineStatus === 'loading') return;
+    store.setState({ fineStatus: 'loading' });
+    loadMetroManila().then(
+      (data) => {
+        metroDataRef.current = data;
+        fineLoaderRef.current?.setLand(data.land);
+        store.setState((st) => ({
+          surfaceHeatInfo: data.manifest.surfaceHeat,
+          // The view may have left Metro Manila while this was loading
+          fineStatus: st.fineStatus === 'loading' ? 'ready' : st.fineStatus,
+        }));
+        refreshInspected(true);
+      },
+      () => {
+        store.setState({ fineStatus: 'error' });
+        refreshInspected(true);
+      }
+    );
   }
 
   function pushFrameToAdapter(frameHourIdx: number, allowShadowUpdate = true) {
     const adapter = adapterRef.current;
     const detailGrid = computedGridRef.current;
     const globalGrid = globalGridRef.current;
-    if (!adapter || (!detailGrid && !globalGrid)) return;
-
+    if (!adapter) return;
     const state = useMapStore.getState();
+    requestFineFrame(frameHourIdx);
+    pushFineOverlay();
+    if (state.mapView === 'surface_heat' || (!detailGrid && !globalGrid)) {
+      adapter.setThermalOverlay(null, null);
+      adapter.setContours(null, state.theme);
+      return;
+    }
+
     const makeOverlay = (g: ComputedThermalGrid) => {
       const cellCount = g.width * g.height;
       const h = Math.max(0, Math.min(g.hoursCount - 1, frameHourIdx));
@@ -327,6 +523,7 @@ export function useThermalController(
         height: g.height,
         values: g.metrics[state.activeMetric].subarray(start, end),
         missProbabilityPct: g.missProbabilityPct.subarray(start, end),
+        flagged: state.activeMetric === 'utci' ? g.utciFlagged.subarray(start, end) : null,
         metricId: state.activeMetric,
         colorMode: state.colorMode,
         colorblindSafe: state.colorblindSafe,
@@ -383,13 +580,11 @@ export function useThermalController(
       jobId,
       weather: globalWeather,
       ensemble: null,
-      climateDelta: lastClimateDeltaRef.current,
       morphology: null,
       options: {
         uhiEnabled: false,
         exposureMode: state.exposureMode,
         horizon: state.horizon,
-        climateScenario: state.climateScenario,
         referenceNowUtcMs: state.referenceNowUtcMs,
       },
     };
@@ -403,8 +598,7 @@ export function useThermalController(
 
   function dispatchWorkerCompute(
     weather: RawWeatherGridPayload,
-    ensemble: EnsembleSpreadGridPayload | null,
-    climateDelta: ClimateDeltaGridPayload | null = lastClimateDeltaRef.current
+    ensemble: EnsembleSpreadGridPayload | null
   ) {
     const adapter = adapterRef.current;
     const state = useMapStore.getState();
@@ -421,13 +615,11 @@ export function useThermalController(
       jobId,
       weather,
       ensemble,
-      climateDelta,
       morphology,
       options: {
         uhiEnabled: state.uhiEnabled,
         exposureMode: state.exposureMode,
         horizon: state.horizon,
-        climateScenario: state.climateScenario,
         referenceNowUtcMs: state.referenceNowUtcMs,
       },
     };
@@ -443,8 +635,7 @@ export function useThermalController(
   }
 
   async function ensureGlobalBackdrop(targetHorizon: ProjectionHorizon) {
-    const family = horizonFamilyOf(targetHorizon);
-    if (lastGlobalWeatherRef.current && lastGlobalHorizonFamilyRef.current === family) {
+    if (lastGlobalWeatherRef.current && lastGlobalHorizonRef.current === targetHorizon) {
       dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
       return;
     }
@@ -458,16 +649,12 @@ export function useThermalController(
       const gRes = await openMeteoProvider.fetchWeatherGrid(gSpec, targetHorizon, ctrl.signal);
       if (ctrl.signal.aborted) return;
       lastGlobalWeatherRef.current = gRes.payload;
-      lastGlobalHorizonFamilyRef.current = family;
+      lastGlobalHorizonRef.current = targetHorizon;
       dispatchGlobalWorkerCompute(gRes.payload);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (err instanceof RateLimitError || !lastGlobalWeatherRef.current) {
-        const fb = buildClimatologyFallbackGrid(gSpec, targetHorizon);
-        lastGlobalWeatherRef.current = fb;
-        lastGlobalHorizonFamilyRef.current = family;
-        dispatchGlobalWorkerCompute(fb);
-      }
+      // No live or previously fetched backdrop: draw none rather than an invented field.
+      // (The provider already returned the last good backdrop if it had one.)
     }
   }
 
@@ -475,43 +662,31 @@ export function useThermalController(
     const state = useMapStore.getState();
     const targetHorizon = forceHorizon ?? state.horizon;
     const gridSpec = buildSnappedGrid(vp, targetHorizon);
-    const horizonFamilyChanged =
-      horizonFamilyOf(lastFetchedHorizonRef.current) !== horizonFamilyOf(targetHorizon);
+    const horizonChanged = lastFetchedHorizonRef.current !== targetHorizon;
 
-    // Ensure seamless global backdrop is always loaded/cached for this horizon family
+    // Ensure seamless global backdrop is always loaded/cached for this horizon
     void ensureGlobalBackdrop(targetHorizon);
+    ensureMetroData(vp);
 
     // World-Locked stability fast path: if viewport is comfortably inside the inner core
-    // of the current lattice tier AND horizon family is unchanged, do ZERO refetching & ZERO shifts!
+    // of the current lattice tier AND horizon is unchanged, do ZERO refetching & ZERO shifts!
     if (
       lastGridSpecRef.current &&
-      !horizonFamilyChanged &&
+      !horizonChanged &&
       lastWeatherRef.current &&
       lastGridSpecRef.current.zoomBand === gridSpec.zoomBand &&
       lastGridSpecRef.current.snapStepDeg === gridSpec.snapStepDeg &&
       isViewportInsideGridCore(vp, lastGridSpecRef.current)
     ) {
-      // Only re-dispatch worker when horizon button explicitly changed (e.g. 48h -> 2035 -> 2050)
-      if (lastFetchedHorizonRef.current !== targetHorizon) {
-        lastFetchedHorizonRef.current = targetHorizon;
-        dispatchWorkerCompute(lastWeatherRef.current, lastEnsembleRef.current);
-        if (targetHorizon === '2035' || targetHorizon === '2050') {
-          void maybeFetchCmip6Delta(lastGridSpecRef.current, targetHorizon, lastWeatherRef.current);
-        }
-      }
       return;
     }
 
     if (
       lastGridSpecRef.current?.key === gridSpec.key &&
-      !horizonFamilyChanged &&
+      !horizonChanged &&
       lastWeatherRef.current
     ) {
-      lastFetchedHorizonRef.current = targetHorizon;
       dispatchWorkerCompute(lastWeatherRef.current, lastEnsembleRef.current);
-      if (targetHorizon === '2035' || targetHorizon === '2050') {
-        void maybeFetchCmip6Delta(gridSpec, targetHorizon, lastWeatherRef.current);
-      }
       return;
     }
 
@@ -532,83 +707,63 @@ export function useThermalController(
       lastGridSpecRef.current = gridSpec;
       lastFetchedHorizonRef.current = targetHorizon;
       lastWeatherRef.current = weatherRes.payload;
+      lastWeatherFetchedAtRef.current = weatherRes.staleFetchedAtMs ?? Date.now();
       lastEnsembleRef.current = null;
-      lastClimateDeltaRef.current = null;
 
       // Immediately render fast deterministic + skill-decay thermal field
-      dispatchWorkerCompute(weatherRes.payload, null, null);
-      state.setStatusFlags({ isFetchingWeather: false, isFallbackData: false });
-
-      if (targetHorizon === '2035' || targetHorizon === '2050') {
-        void maybeFetchCmip6Delta(gridSpec, targetHorizon, weatherRes.payload, controller.signal);
+      dispatchWorkerCompute(weatherRes.payload, null);
+      if (weatherRes.staleFetchedAtMs !== undefined) {
+        state.setStatusFlags({
+          isFetchingWeather: false,
+          weatherDataStatus: 'cached',
+          weatherFetchedAtMs: weatherRes.staleFetchedAtMs,
+        });
+        state.showToast(
+          'warning',
+          `Open-Meteo unavailable — showing the forecast fetched at ${formatClock(weatherRes.staleFetchedAtMs)}`
+        );
       } else {
-        openMeteoProvider
-          .fetchEnsembleSpreadGrid(gridSpec, targetHorizon, controller.signal)
-          .then((ensPayload) => {
-            if (controller.signal.aborted || !ensPayload) return;
-            if (lastWeatherRef.current === weatherRes.payload) {
-              lastEnsembleRef.current = ensPayload;
-              dispatchWorkerCompute(weatherRes.payload, ensPayload, null);
-            }
-          })
-          .catch(() => undefined);
+        state.setStatusFlags({
+          isFetchingWeather: false,
+          weatherDataStatus: 'live',
+          weatherFetchedAtMs: lastWeatherFetchedAtRef.current,
+        });
       }
+
+      openMeteoProvider
+        .fetchEnsembleSpreadGrid(gridSpec, targetHorizon, controller.signal)
+        .then((ensPayload) => {
+          if (controller.signal.aborted || !ensPayload) return;
+          if (lastWeatherRef.current === weatherRes.payload) {
+            lastEnsembleRef.current = ensPayload;
+            dispatchWorkerCompute(weatherRes.payload, ensPayload);
+          }
+        })
+        .catch(() => undefined);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       state.setStatusFlags({ isFetchingWeather: false });
 
-      if (err instanceof RateLimitError) {
-        if (lastWeatherRef.current && !horizonFamilyChanged) {
-          state.showToast('warning', 'Open-Meteo busy (429) — showing cached thermal grid');
-        } else {
-          const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
-          lastGridSpecRef.current = gridSpec;
-          lastFetchedHorizonRef.current = targetHorizon;
-          lastWeatherRef.current = fallbackPayload;
-          lastEnsembleRef.current = null;
-          lastClimateDeltaRef.current = null;
-          state.setStatusFlags({ isFallbackData: true });
-          dispatchWorkerCompute(fallbackPayload, null, null);
-          state.showToast(
-            'warning',
-            'Open-Meteo IP quota reached (429) — showing modeled climatology fallback'
-          );
-        }
-      } else if (!lastWeatherRef.current) {
-        const fallbackPayload = buildClimatologyFallbackGrid(gridSpec, targetHorizon);
-        lastGridSpecRef.current = gridSpec;
-        lastFetchedHorizonRef.current = targetHorizon;
-        lastWeatherRef.current = fallbackPayload;
-        lastEnsembleRef.current = null;
-        lastClimateDeltaRef.current = null;
-        state.setStatusFlags({ isFallbackData: true });
-        dispatchWorkerCompute(fallbackPayload, null, null);
+      const reason =
+        err instanceof RateLimitError ? 'Open-Meteo is rate-limiting requests (429)' : 'Open-Meteo unavailable';
+
+      if (lastWeatherRef.current && !horizonChanged) {
+        // Keep the previously fetched (real) grid on screen, disclosed as cached
+        state.setStatusFlags({
+          weatherDataStatus: 'cached',
+          weatherFetchedAtMs: lastWeatherFetchedAtRef.current,
+        });
         state.showToast(
           'warning',
-          'Open-Meteo unavailable — showing modeled climatology fallback'
+          `${reason} — still showing the earlier forecast${
+            lastWeatherFetchedAtRef.current ? ` from ${formatClock(lastWeatherFetchedAtRef.current)}` : ''
+          }`
         );
       } else {
-        state.showToast('error', 'Unable to refresh weather grid — showing cached view');
-      }
-    }
-  }
-
-  async function maybeFetchCmip6Delta(
-    gridSpec: SnappedGridSpec,
-    targetHorizon: '2035' | '2050',
-    weatherPayload: RawWeatherGridPayload,
-    signal?: AbortSignal
-  ) {
-    const year: 2035 | 2050 = targetHorizon === '2035' ? 2035 : 2050;
-    const delta = await openMeteoProvider
-      .fetchClimateDeltaGrid(gridSpec, year, signal)
-      .catch(() => null);
-    if (signal?.aborted || !delta) return;
-    if (lastWeatherRef.current === weatherPayload) {
-      lastClimateDeltaRef.current = delta;
-      dispatchWorkerCompute(weatherPayload, null, delta);
-      if (lastGlobalWeatherRef.current) {
-        dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
+        // Nothing real to show for this view: clear the overlay instead of inventing a field
+        clearDetailGrid();
+        state.setStatusFlags({ weatherDataStatus: 'unavailable', weatherFetchedAtMs: null });
+        state.showToast('error', `${reason} — no weather data to show for this view`);
       }
     }
   }
@@ -657,6 +812,8 @@ export function useThermalController(
 
     const unsubClick = adapter.onClick((lngLat) => {
       inspectCoordinate(lngLat);
+      // On phones the card covers the lower half: keep the tapped spot visible above it
+      if (window.innerWidth < 768) adapter.keepVisible(lngLat, { top: 0.18, bottom: 0.44 });
     });
 
     return () => {
@@ -679,7 +836,17 @@ export function useThermalController(
     const rawWeather = lastWeatherRef.current;
     const state = useMapStore.getState();
 
-    const morphology = adapter
+    const metro = metroDataRef.current;
+    // Same land blend as the map, so the tapped number agrees with the colour under the finger
+    const landCell = metro ? blendedMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
+    const landTypical = metro && landCell ? typicalLandCell(metro.land) : null;
+    const cityName = metro ? findCityName(metro.cities, lngLat[0], lngLat[1]) : null;
+    const surfaceHeatRank = metro
+      ? sampleFine(metro.surfaceHeat, metro.surfaceHeat.rankPct, lngLat[0], lngLat[1])
+      : null;
+    const morphology = landCell
+      ? landCell
+      : adapter
       ? adapter.sampleUrbanMorphologyAt(lngLat)
       : {
           buildingDensity: 0.1,
@@ -709,30 +876,18 @@ export function useThermalController(
       dhiArr: Float32Array,
       cldArr: Float32Array,
       ensHourly?: Array<import('../thermal/types').EnsembleSpreadSample | null>
-    ): { timeline: HourlyThermalPoint[]; uhiNow: ReturnType<typeof computeUrbanHeatIsland> } => {
+    ): HourlyThermalPoint[] => {
       const timeline: HourlyThermalPoint[] = [];
-      let uhiNow = computeUrbanHeatIsland({
-        morphology: { ...morphology, svf: svfCombined },
-        taC: taArr[curHourIdx] ?? 25,
-        v10Ms: v10Arr[curHourIdx] ?? 2,
-        cloudCoverPct: cldArr[curHourIdx] ?? 20,
-        ghiWm2: ghiArr[curHourIdx] ?? 0,
-        solarAltitudeDeg: solarNow.altitudeDeg,
-        localSolarHour: 12,
-      });
-
-      const isClimate = state.horizon === '2035' || state.horizon === '2050';
-      const climateYear: 2035 | 2050 = state.horizon === '2035' ? 2035 : 2050;
 
       for (let h = 0; h < timestamps.length; h++) {
         const utcMs = timestamps[h]!;
-        const taBase = taArr[h] ?? 25;
-        const rh = rhArr[h] ?? 60;
-        const v10 = v10Arr[h] ?? 2;
+        const taBase = taArr[h] ?? NaN;
+        const rh = rhArr[h] ?? NaN;
+        const v10 = v10Arr[h] ?? NaN;
         const ghi = ghiArr[h] ?? 0;
         const dni = dniArr[h] ?? 0;
         const dhi = dhiArr[h] ?? 0;
-        const cld = cldArr[h] ?? 20;
+        const cld = cldArr[h] ?? NaN;
 
         const solar = getSolarPosition(lngLat[1], lngLat[0], utcMs);
         const utcDate = new Date(utcMs);
@@ -742,7 +897,7 @@ export function useThermalController(
         const pointSvf = buildings.length > 0 ? pointRay.svf : morphology.svf;
 
         const uhi = computeUrbanHeatIsland({
-          morphology: { ...morphology, svf: pointSvf },
+          morphology: landCell ?? { ...morphology, svf: pointSvf },
           taC: taBase,
           v10Ms: v10,
           cloudCoverPct: cld,
@@ -750,143 +905,100 @@ export function useThermalController(
           solarAltitudeDeg: solar.altitudeDeg,
           localSolarHour,
         });
-        if (h === curHourIdx) uhiNow = uhi;
 
-        const uhiAir = state.uhiEnabled ? uhi.totalAirDeltaC : 0;
+        // In Metro Manila the forecast already includes the typical cell's warmth (see fine.ts)
+        const includedC = landTypical
+          ? computeUrbanHeatIsland({
+              morphology: landTypical,
+              taC: taBase,
+              v10Ms: v10,
+              cloudCoverPct: cld,
+              ghiWm2: ghi,
+              solarAltitudeDeg: solar.altitudeDeg,
+              localSolarHour,
+            }).totalAirDeltaC
+          : 0;
+        const uhiAir = state.uhiEnabled ? uhi.totalAirDeltaC - includedC : 0;
         const taEff = taBase + uhiAir;
+        // Hold vapour pressure constant under UHI warming (RH drops as the air warms)
+        const rhEff = rhAtConstantVaporPressure(taBase, rh, taEff);
         const svfEff = state.uhiEnabled ? pointSvf : 1.0;
         const albedo = state.uhiEnabled ? uhi.groundAlbedo : 0.2;
         const gHeat = state.uhiEnabled ? uhi.groundHeatingCoeff : 0.015;
-        const fSunPref =
-          state.exposureMode === 'shade' ? 0 : buildings.length > 0 ? pointRay.fSun : 1.0;
+        const fSun = buildings.length > 0 ? pointRay.fSun : 1.0;
 
-        if (isClimate) {
-          const sunProj = projectClimateHorizon({
-            taC: taEff,
-            rhPct: rh,
-            v10Ms: v10,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            lat: lngLat[1],
-            lng: lngLat[0],
-            utcMs,
-            uhiAirDeltaC: uhiAir,
-            groundAlbedo: albedo,
-            groundHeatingCoeff: gHeat,
-            fSun: fSunPref,
-            svf: svfEff,
-            year: climateYear,
-            scenario: state.climateScenario,
-          });
-          const shadeProj = projectClimateHorizon({
-            taC: taEff,
-            rhPct: rh,
-            v10Ms: v10,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            lat: lngLat[1],
-            lng: lngLat[0],
-            utcMs,
-            uhiAirDeltaC: uhiAir,
-            groundAlbedo: albedo,
-            groundHeatingCoeff: gHeat,
-            fSun: 0,
-            svf: svfEff,
-            year: climateYear,
-            scenario: state.climateScenario,
-          });
+        const tmrtInSun = computeSolarMRT({
+          taC: taEff,
+          rhPct: rhEff,
+          ghiWm2: ghi,
+          dniWm2: dni,
+          dhiWm2: dhi,
+          cloudCoverPct: cld,
+          solarAltitudeDeg: solar.altitudeDeg,
+          fSun,
+          svf: svfEff,
+          groundAlbedo: albedo,
+          groundHeatingCoeff: gHeat,
+        });
+        const tmrtShade = computeSolarMRT({
+          taC: taEff,
+          rhPct: rhEff,
+          ghiWm2: ghi,
+          dniWm2: dni,
+          dhiWm2: dhi,
+          cloudCoverPct: cld,
+          solarAltitudeDeg: solar.altitudeDeg,
+          fSun: 0,
+          svf: svfEff,
+          groundAlbedo: albedo,
+          groundHeatingCoeff: gHeat,
+        });
 
-          timeline.push({
-            utcMs,
-            isoUtc: isoList[h] ?? '',
-            taC: taBase,
-            taUhiC: sunProj.taProjectedC,
-            rhPct: sunProj.rhProjectedPct,
-            v10Ms: v10,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            tmrtC: sunProj.tmrtProjectedC,
-            utciC: sunProj.utciProjectedC,
-            utciShadeC: shadeProj.utciProjectedC,
-            heatIndexC: sunProj.heatIndexProjectedC,
-            apparentTempC: sunProj.apparentTempProjectedC,
-            wetBulbC: sunProj.wetBulbProjectedC,
-            wbgtC: sunProj.wbgtProjectedC,
-            dewPointC: sunProj.dewPointProjectedC,
-            uhiDeltaC: uhi.totalAirDeltaC,
-            uncertainty: sunProj.uncertainty,
-          });
-        } else {
-          const tmrtSun = computeSolarMRT({
-            taC: taEff,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            solarAltitudeDeg: solar.altitudeDeg,
-            fSun: fSunPref,
-            svf: svfEff,
-            groundAlbedo: albedo,
-            groundHeatingCoeff: gHeat,
-          });
-          const tmrtShade = computeSolarMRT({
-            taC: taEff,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            solarAltitudeDeg: solar.altitudeDeg,
-            fSun: 0,
-            svf: svfEff,
-            groundAlbedo: albedo,
-            groundHeatingCoeff: gHeat,
-          });
+        const utciInSun = computeUTCI(taEff, tmrtInSun, v10, rhEff);
+        const utciShade = computeUTCI(taEff, tmrtShade, v10, rhEff);
+        const inShade = state.exposureMode === 'shade';
+        const tmrt = inShade ? tmrtShade : tmrtInSun;
+        const utci = inShade ? utciShade : utciInSun;
+        const aux = computeAuxiliaryIndices(taEff, rhEff, tmrt, v10);
+        const leadH = Math.max(0, (utcMs - state.referenceNowUtcMs) / 3_600_000);
+        const unc = computeForecastUncertainty({
+          utciC: utci.utciC,
+          leadHours: leadH,
+          cloudCoverPct: cld,
+          ghiWm2: ghi,
+          uhiEnabled: state.uhiEnabled,
+          zoom: state.viewportZoom,
+          ensembleSpread: ensHourly?.[h] ?? null,
+        });
 
-          const utciSun = computeUTCI(taEff, tmrtSun, v10, rh);
-          const utciShade = computeUTCI(taEff, tmrtShade, v10, rh);
-          const aux = computeAuxiliaryIndices(taEff, rh, tmrtSun, v10);
-          const leadH = Math.max(0, (utcMs - state.referenceNowUtcMs) / 3_600_000);
-          const unc = computeForecastUncertainty({
-            utciC: utciSun.utciC,
-            leadHours: leadH,
-            cloudCoverPct: cld,
-            ghiWm2: ghi,
-            uhiEnabled: state.uhiEnabled,
-            zoom: state.viewportZoom,
-            ensembleSpread: ensHourly?.[h] ?? null,
-          });
-
-          timeline.push({
-            utcMs,
-            isoUtc: isoList[h] ?? '',
-            taC: taBase,
-            taUhiC: taEff,
-            rhPct: rh,
-            v10Ms: v10,
-            ghiWm2: ghi,
-            dniWm2: dni,
-            dhiWm2: dhi,
-            cloudCoverPct: cld,
-            tmrtC: tmrtSun,
-            utciC: utciSun.utciC,
-            utciShadeC: utciShade.utciC,
-            heatIndexC: aux.heatIndexC,
-            apparentTempC: aux.apparentTempC,
-            wetBulbC: aux.wetBulbC,
-            wbgtC: aux.wbgtC,
-            dewPointC: aux.dewPointC,
-            uhiDeltaC: uhi.totalAirDeltaC,
-            uncertainty: unc,
-          });
-        }
+        timeline.push({
+          utcMs,
+          isoUtc: isoList[h] ?? '',
+          taC: taBase,
+          taUhiC: taEff,
+          rhPct: rhEff,
+          v10Ms: v10,
+          ghiWm2: ghi,
+          dniWm2: dni,
+          dhiWm2: dhi,
+          cloudCoverPct: cld,
+          tmrtC: tmrt,
+          utciC: utci.utciC,
+          utciSunC: utciInSun.utciC,
+          utciShadeC: utciShade.utciC,
+          shadedByBuildingM:
+            solar.altitudeDeg > 0 && pointRay.inBuildingShadow ? pointRay.castingBuildingHeightM ?? 12 : null,
+          heatIndexC: aux.heatIndexC,
+          apparentTempC: aux.apparentTempC,
+          wetBulbC: aux.wetBulbC,
+          wbgtC: aux.wbgtC,
+          dewPointC: aux.dewPointC,
+          uhiDeltaC: uhi.totalAirDeltaC,
+          uhi,
+          uncertainty: unc,
+        });
       }
-      return { timeline, uhiNow };
+      return timeline;
     };
 
     const pinId = `pin-${lngLat[0].toFixed(4)}-${lngLat[1].toFixed(4)}`;
@@ -894,14 +1006,31 @@ export function useThermalController(
       customName ?? `${lngLat[1].toFixed(3)}°, ${lngLat[0].toFixed(3)}°`;
 
     // Instant interpolated preview from regional grid (or global backdrop if clicked outside regional bounds)
-    const previewWeather =
-      rawWeather &&
-      lngLat[0] >= rawWeather.bounds[0] &&
-      lngLat[0] <= rawWeather.bounds[2] &&
-      lngLat[1] >= rawWeather.bounds[1] &&
-      lngLat[1] <= rawWeather.bounds[3]
-        ? rawWeather
-        : lastGlobalWeatherRef.current ?? rawWeather;
+    const insideGrid = Boolean(rawWeather && withinBounds(lngLat, rawWeather.bounds));
+    const previewWeather = insideGrid ? rawWeather : lastGlobalWeatherRef.current ?? rawWeather;
+    // On the neighbourhood map the card reads the same weather as the colours. A separate forecast
+    // for the exact point could put the number in a different level from the map, and costs a request.
+    // While the land file is still loading, wait for it: refreshInspected() comes back here.
+    const landComing =
+      !metro &&
+      state.fineStatus === 'loading' &&
+      touchesMetroManila(lngLat[0], lngLat[1], lngLat[0], lngLat[1]);
+    const matchesMap = Boolean((landCell || landComing) && insideGrid);
+    inspectedWeatherRef.current = rawWeather;
+
+    // The reasons are for the hour on screen now, which may have moved since the tap
+    const explainNow = () => {
+      const h = useMapStore.getState().hourIndex;
+      return metro && rawWeather
+        ? explainFinePoint(
+            metro.land,
+            rawWeather,
+            Math.max(0, Math.min(rawWeather.timestampsUtcMs.length - 1, h)),
+            lngLat[0],
+            lngLat[1]
+          )
+        : null;
+    };
 
     if (previewWeather) {
       const hCount = previewWeather.timestampsUtcMs.length;
@@ -918,7 +1047,7 @@ export function useThermalController(
               previewWeather.bounds,
               lngLat[0],
               lngLat[1]
-            ) ?? slice[0]!;
+            ) ?? NaN;
         }
         return out;
       };
@@ -933,7 +1062,7 @@ export function useThermalController(
           lngLat[1]
         ) ?? 0;
 
-      const { timeline, uhiNow } = buildTimelineFromArrays(
+      const timeline = buildTimelineFromArrays(
         previewWeather.timestampsUtcMs,
         previewWeather.hourlyIsoUtc,
         interp(previewWeather.taC),
@@ -945,64 +1074,25 @@ export function useThermalController(
         interp(previewWeather.cloudCoverPct)
       );
 
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-      const livability = computeLivabilityProfile(timeline, uhiNow, lngLat[1]);
-
       const preview: InspectedLocationData = {
         id: pinId,
         name: displayName,
         lngLat,
         elevationM: Math.round(elev),
-        isRefining: true,
+        isRefining: !matchesMap,
         isExactOpenMeteo: false,
         morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
         timeline,
-        advice,
-        livability,
+        cityName,
+        fine: explainNow(),
+        surfaceHeatRank,
       };
       useMapStore.getState().setInspected(preview);
     }
 
-    // Precision single-point Open-Meteo + Ensemble refinement (skip when IP is already in 429 fallback)
-    if (state.isFallbackData) {
-      const fb = buildClimatologyFallbackPoint(lngLat[1], lngLat[0], state.horizon);
-      const { timeline, uhiNow } = buildTimelineFromArrays(
-        fb.timestampsUtcMs,
-        fb.hourlyIsoUtc,
-        fb.taC,
-        fb.rhPct,
-        fb.v10Ms,
-        fb.ghiWm2,
-        fb.dniWm2,
-        fb.dhiWm2,
-        fb.cloudCoverPct
-      );
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-      const livability = computeLivabilityProfile(timeline, uhiNow, lngLat[1]);
-      useMapStore.getState().setInspected({
-        id: pinId,
-        name: displayName,
-        lngLat,
-        elevationM: Math.round(fb.elevationM),
-        isRefining: false,
-        isExactOpenMeteo: false,
-        morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
-        timeline,
-        advice,
-        livability,
-      });
-      return;
-    }
-
+    // Precision single-point Open-Meteo + Ensemble refinement
     pointAbortRef.current?.abort();
+    if (matchesMap) return;
     const ptController = new AbortController();
     pointAbortRef.current = ptController;
     try {
@@ -1014,7 +1104,7 @@ export function useThermalController(
       );
       if (ptController.signal.aborted) return;
 
-      const { timeline, uhiNow } = buildTimelineFromArrays(
+      const timeline = buildTimelineFromArrays(
         exact.timestampsUtcMs,
         exact.hourlyIsoUtc,
         exact.taC,
@@ -1027,11 +1117,6 @@ export function useThermalController(
         exact.ensembleSpreadHourly
       );
 
-      const curP = timeline[curHourIdx] ?? timeline[0];
-      const sunShadeDelta = curP ? curP.utciC - curP.utciShadeC : 0;
-      const advice = computeGoingOutAdvice(timeline, curHourIdx, lngLat[0], sunShadeDelta);
-      const livability = computeLivabilityProfile(timeline, uhiNow, lngLat[1]);
-
       const refined: InspectedLocationData = {
         id: pinId,
         name: displayName,
@@ -1040,18 +1125,22 @@ export function useThermalController(
         isRefining: false,
         isExactOpenMeteo: true,
         morphology: { ...morphology, svf: svfCombined },
-        uhi: uhiNow,
-        microclimate: micro,
         timeline,
-        advice,
-        livability,
+        cityName,
+        fine: explainNow(),
+        surfaceHeatRank,
       };
       useMapStore.getState().setInspected(refined);
     } catch {
-      // Keep interpolated preview gracefully if point fetch aborts or fails
+      if (ptController.signal.aborted) return;
+      // Keep the preview interpolated from real grid data if there is one; never synthesize
       const cur = useMapStore.getState().inspected;
       if (cur && cur.id === pinId) {
         useMapStore.getState().setInspected({ ...cur, isRefining: false });
+      } else {
+        useMapStore
+          .getState()
+          .showToast('error', 'Open-Meteo unavailable — no forecast for this point');
       }
     }
   }
@@ -1099,9 +1188,27 @@ export function useThermalController(
     if (lastPointerInfoRef.current) {
       updateHoverFromPointer(lastPointerInfoRef.current);
     }
-  }, [activeMetric, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
+  }, [activeMetric, mapView, fineStatus, colorMode, colorblindSafe, opacity, showContours, showUncertaintyHatch, hourIndex]);
 
-  // Re-run Web Worker locally when UHI, exposure, or climate scenario changes (no API fetch)
+  // City outlines (re-applied after a style switch or adapter failover by the adapter's own replay)
+  useEffect(() => {
+    if (!isReady) return;
+    const cities = metroDataRef.current?.cities ?? null;
+    adapterRef.current?.setCityBoundaries(showCityOutlines ? cities : null, theme);
+  }, [isReady, mountVersion, showCityOutlines, theme, fineStatus]);
+
+  // Keep "why is it hotter here" in step with the selected hour
+  useEffect(() => {
+    const metro = metroDataRef.current;
+    const weather = lastWeatherRef.current;
+    const cur = useMapStore.getState().inspected;
+    if (!cur?.fine || !metro || !weather) return;
+    const h = Math.max(0, Math.min(weather.timestampsUtcMs.length - 1, hourIndex));
+    const fine = explainFinePoint(metro.land, weather, h, cur.lngLat[0], cur.lngLat[1]);
+    useMapStore.getState().setInspected({ ...cur, fine });
+  }, [hourIndex]);
+
+  // Re-run Web Worker locally when UHI or exposure changes (no API fetch)
   useEffect(() => {
     if (lastWeatherRef.current) {
       dispatchWorkerCompute(lastWeatherRef.current, lastEnsembleRef.current);
@@ -1112,7 +1219,7 @@ export function useThermalController(
     if (lastGlobalWeatherRef.current) {
       dispatchGlobalWorkerCompute(lastGlobalWeatherRef.current);
     }
-  }, [uhiEnabled, exposureMode, climateScenario]);
+  }, [uhiEnabled, exposureMode]);
 
   // Fetch / recompute when horizon changes
   useEffect(() => {
@@ -1170,33 +1277,44 @@ export function useThermalController(
           ? pt.wbgtC
           : pt.dewPointC
         : 0;
-      const sign = meta.isDelta && val > 0 ? '+' : '';
+      const rank = inspected.surfaceHeatRank;
+      const label =
+        mapView === 'surface_heat'
+          ? rank === null
+            ? 'No reading'
+            : `Hotter than ${Math.round(rank)}%`
+          : activeMetric === 'heat_index'
+          ? `Feels like ${formatHeatIndex(val, tempUnit)}`
+          : `${meta.shortName} ${formatTemp(val, tempUnit, 1, Boolean(meta.isDelta))}`;
       pins.push({
         id: 'primary-pin',
         lngLat: inspected.lngLat,
         kind: 'primary',
-        label: `${meta.shortName} ${sign}${val.toFixed(1)}°C`,
+        label,
       });
     }
     adapter.setPins(pins);
-  }, [inspected, compareLocations, activeMetric, hourIndex, mountVersion]);
+  }, [inspected, compareLocations, activeMetric, mapView, tempUnit, hourIndex, mountVersion]);
 
   // Keep URL hash cleanly synced
   useEffect(() => {
+    if (isPlaying) return;
     const state = useMapStore.getState();
+    const utcMs = state.timestampsUtcMs[hourIndex];
     const params = new URLSearchParams({
       lat: state.viewportCenter[1].toFixed(4),
       lng: state.viewportCenter[0].toFixed(4),
       z: state.viewportZoom.toFixed(1),
       layer: activeMetric,
-      h: String(hourIndex),
+      view: mapView === 'surface_heat' ? 'surface' : 'feels',
+      ...(utcMs ? { t: new Date(utcMs).toISOString().slice(0, 13) } : {}),
       horizon,
       '3d': is3D ? '1' : '0',
       uhi: uhiEnabled ? '1' : '0',
       theme,
     });
     window.history.replaceState(null, '', `#${params.toString()}`);
-  }, [activeMetric, hourIndex, horizon, is3D, uhiEnabled, theme, inspected?.id]);
+  }, [activeMetric, mapView, hourIndex, horizon, is3D, uhiEnabled, theme, viewportCenter, viewportZoom, isPlaying, timestampsUtcMs]);
 
   return { inspectCoordinate };
 }

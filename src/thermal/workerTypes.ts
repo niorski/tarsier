@@ -1,5 +1,5 @@
+import type { FineFrame, FineFrameRequest, FineLandMessage } from './fineTypes';
 import type {
-  ClimateScenario,
   ExposureMode,
   MetricId,
   ProjectionHorizon,
@@ -38,17 +38,6 @@ export interface EnsembleSpreadGridPayload {
   sigmaGhiWm2: Float32Array;
 }
 
-export interface ClimateDeltaGridPayload {
-  year: 2035 | 2050;
-  width: number;
-  height: number;
-  bounds: [number, number, number, number];
-  /** Mean CMIP6 warming delta (°C) vs 2018-2022 baseline for SSP5-8.5 reference */
-  deltaSsp585C: Float32Array;
-  /** Inter-model spread (°C) between EC-Earth3P-HR and MRI-AGCM3-2-S */
-  modelSpreadC: Float32Array;
-}
-
 export interface UrbanMorphologyGridPayload {
   width: number;
   height: number;
@@ -60,13 +49,11 @@ export interface ThermalComputeRequest {
   jobId: number;
   weather: RawWeatherGridPayload;
   ensemble: EnsembleSpreadGridPayload | null;
-  climateDelta?: ClimateDeltaGridPayload | null;
   morphology: UrbanMorphologyGridPayload | null;
   options: {
     uhiEnabled: boolean;
     exposureMode: ExposureMode;
     horizon: ProjectionHorizon;
-    climateScenario: ClimateScenario;
     referenceNowUtcMs: number;
   };
 }
@@ -83,6 +70,11 @@ export interface ComputedThermalGrid {
   metrics: Record<MetricId, Float32Array>;
   /** Forecast error likelihood % (0..100), Float32Array(hoursCount * width * height) */
   missProbabilityPct: Float32Array;
+  /**
+   * 1 where UTCI inputs fell outside the Bröde (2012) fitted domain and were clamped
+   * (see isOutsideUtciDomain), else 0. Uint8Array(hoursCount * width * height)
+   */
+  utciFlagged: Uint8Array;
   /** Total uncertainty sigma (°C), Float32Array(hoursCount * width * height) */
   sigmaC: Float32Array;
   /** Mean uncertainty across viewport per hour */
@@ -90,8 +82,6 @@ export interface ComputedThermalGrid {
   hourlyMeanSigmaC: Float32Array;
   /** Whether real ensemble spread was applied */
   usedEnsemble: boolean;
-  /** Whether live CMIP6 HighResMIP warming deltas were applied */
-  usedCmip6?: boolean;
 }
 
 export interface ThermalWorkerSuccess {
@@ -105,4 +95,12 @@ export interface ThermalWorkerError {
   message: string;
 }
 
-export type ThermalWorkerResponse = ThermalWorkerSuccess | ThermalWorkerError;
+export interface FineWorkerSuccess {
+  type: 'fine-computed';
+  frame: FineFrame;
+}
+
+/** Everything the thermal worker accepts. */
+export type ThermalWorkerRequest = ThermalComputeRequest | FineLandMessage | FineFrameRequest;
+
+export type ThermalWorkerResponse = ThermalWorkerSuccess | FineWorkerSuccess | ThermalWorkerError;

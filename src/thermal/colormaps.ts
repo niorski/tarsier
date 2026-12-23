@@ -1,22 +1,76 @@
-import { METRIC_METADATA, UTCI_STRESS_CATEGORIES } from './constants';
-import type { ColorRenderMode, MetricId } from './types';
+import { HEAT_INDEX_LEVELS, scalarMetadata, UTCI_STRESS_CATEGORIES } from './constants';
+import type { ColorRenderMode, ScalarId } from './types';
 
 interface ColorStop {
   value: number;
   rgb: readonly [number, number, number];
 }
 
-const UTCI_CONTINUOUS_STOPS: readonly ColorStop[] = [
-  { value: -40, rgb: [43, 28, 90] },
-  { value: -33, rgb: [8, 69, 148] },
-  { value: -20, rgb: [33, 113, 181] },
-  { value: -6, rgb: [66, 146, 198] },
-  { value: 4.5, rgb: [158, 202, 225] },
-  { value: 17.5, rgb: [161, 217, 155] },
-  { value: 29, rgb: [253, 187, 132] },
-  { value: 35, rgb: [239, 101, 72] },
-  { value: 42, rgb: [178, 24, 43] },
-  { value: 50, rgb: [103, 0, 31] },
+/**
+ * Continuous UTCI ramp built from the official stress categories: each category shades from
+ * a lighter to a darker tint of its own colour, then steps to the next category's colour
+ * exactly at the threshold (9, 26, 32, 38, 46 °C …), so colour edges match stress classes.
+ */
+const UTCI_DOMAIN: readonly [number, number] = [-40, 50];
+const UTCI_BORDER_EPS = 1e-3;
+
+function tint(rgb: readonly [number, number, number], towards: number, amount: number): [number, number, number] {
+  return [
+    Math.round(rgb[0] + (towards - rgb[0]) * amount),
+    Math.round(rgb[1] + (towards - rgb[1]) * amount),
+    Math.round(rgb[2] + (towards - rgb[2]) * amount),
+  ];
+}
+
+function buildUtciContinuousStops(): ColorStop[] {
+  const stops: ColorStop[] = [];
+  for (const cat of UTCI_STRESS_CATEGORIES) {
+    const lo = Math.max(UTCI_DOMAIN[0], cat.minC);
+    const hi = Math.min(UTCI_DOMAIN[1], cat.maxC);
+    if (!(hi > lo)) continue;
+    stops.push({ value: lo + (stops.length ? UTCI_BORDER_EPS : 0), rgb: tint(cat.rgb, 255, 0.22) });
+    stops.push({ value: hi, rgb: tint(cat.rgb, 0, 0.12) });
+  }
+  return stops;
+}
+
+const UTCI_CONTINUOUS_STOPS: readonly ColorStop[] = buildUtciContinuousStops();
+
+/** Exposed for tests: the continuous UTCI ramp's colour at a value (°C). */
+export function utciContinuousColor(valueC: number): [number, number, number] {
+  return interpolateStops(UTCI_CONTINUOUS_STOPS, valueC);
+}
+
+/**
+ * Heat index ramp anchored to PAGASA levels. Each level runs through a wide lightness range so
+ * neighbourhood differences of 1–2 °C stay visible inside one level. The colour family changes at
+ * the level edge, and a level never starts so pale that it looks cooler than the level below.
+ */
+const HEAT_INDEX_STOPS: readonly ColorStop[] = [
+  { value: -20, rgb: [49, 27, 146] },
+  { value: 0, rgb: [56, 140, 235] },
+  { value: 15, rgb: [110, 205, 210] },
+  { value: 26.5, rgb: [134, 199, 154] },
+  { value: 26.501, rgb: [255, 250, 200] },
+  { value: 32.5, rgb: [252, 211, 50] },
+  { value: 32.501, rgb: [255, 176, 78] },
+  { value: 37, rgb: [232, 112, 22] },
+  { value: 41.5, rgb: [158, 52, 4] },
+  { value: 41.501, rgb: [226, 38, 48] },
+  { value: 46.5, rgb: [178, 14, 42] },
+  { value: 51.5, rgb: [112, 6, 34] },
+  { value: 51.501, rgb: [112, 18, 104] },
+  { value: 56, rgb: [58, 6, 62] },
+];
+
+/** Satellite surface heat uses its own purple-to-yellow family so it never reads as a danger level. */
+const SURFACE_HEAT_STOPS: readonly ColorStop[] = [
+  { value: 0, rgb: [22, 18, 70] },
+  { value: 20, rgb: [84, 28, 122] },
+  { value: 40, rgb: [158, 47, 127] },
+  { value: 60, rgb: [222, 82, 103] },
+  { value: 80, rgb: [252, 150, 98] },
+  { value: 100, rgb: [252, 236, 174] },
 ];
 
 const AIR_TEMP_STOPS: readonly ColorStop[] = [
@@ -100,7 +154,7 @@ function interpolateStops(
   return [...last.rgb];
 }
 
-function getContinuousStops(metricId: MetricId): readonly ColorStop[] {
+function getContinuousStops(metricId: ScalarId): readonly ColorStop[] {
   switch (metricId) {
     case 'utci':
       return UTCI_CONTINUOUS_STOPS;
@@ -113,88 +167,133 @@ function getContinuousStops(metricId: MetricId): readonly ColorStop[] {
       return UHI_DELTA_STOPS;
     case 'dew_point':
       return DEW_POINT_STOPS;
-    case 'air_temp':
     case 'heat_index':
+      return HEAT_INDEX_STOPS;
+    case 'surface_heat':
+      return SURFACE_HEAT_STOPS;
+    case 'air_temp':
     case 'apparent_temp':
     default:
       return AIR_TEMP_STOPS;
   }
 }
 
-export function normalizeMetricValue(metricId: MetricId, value: number): number {
-  const [min, max] = METRIC_METADATA[metricId].domain;
+export function normalizeMetricValue(metricId: ScalarId, value: number): number {
+  const [min, max] = scalarMetadata(metricId).domain;
   return Math.max(0, Math.min(1, (value - min) / (max - min)));
 }
 
-export function denormalizeMetricValue(metricId: MetricId, norm: number): number {
-  const [min, max] = METRIC_METADATA[metricId].domain;
+export function denormalizeMetricValue(metricId: ScalarId, norm: number): number {
+  const [min, max] = scalarMetadata(metricId).domain;
   return min + Math.max(0, Math.min(1, norm)) * (max - min);
 }
 
+/** Entries in a colour table. Fine enough (under 0.1 °C for heat index) that level edges land where they should. */
+export const LUT_SIZE = 1024;
+
+/** Heat index at which the first level's own colours start; below this it is all "Comfortable". */
+export const COMFORTABLE_FROM_C = 15;
+
 /**
- * Generates a 256-entry RGBA8 Lookup Table (1024 bytes) for O(1) GPU colormap sampling.
+ * Colour-blind friendly heat levels, from the low to the high end of each: blues while heat risk is
+ * small, then yellow, orange and dark red. Green is left out because it reads as "safe".
  */
+const HEAT_INDEX_COLORBLIND: ReadonlyArray<readonly [ColorStop['rgb'], ColorStop['rgb']]> = [
+  [[0, 32, 76], [28, 84, 132]],
+  [[120, 190, 232], [186, 222, 240]],
+  [[250, 234, 110], [222, 178, 30]],
+  [[240, 134, 20], [196, 76, 0]],
+  [[140, 16, 40], [70, 0, 24]],
+];
+
+function heatIndexColorblind(valueC: number, wholeLevel: boolean): [number, number, number] {
+  const i = Math.max(0, HEAT_INDEX_LEVELS.findIndex((l) => valueC >= l.minC && valueC < l.maxC));
+  const level = HEAT_INDEX_LEVELS[i]!;
+  const lo = Number.isFinite(level.minC) ? level.minC : COMFORTABLE_FROM_C;
+  const hi = Number.isFinite(level.maxC) ? level.maxC : scalarMetadata('heat_index').domain[1];
+  const [a, b] = HEAT_INDEX_COLORBLIND[i]!;
+  const t = wholeLevel ? 0.5 : (valueC - lo) / (hi - lo);
+  return interpolateStops([{ value: 0, rgb: a }, { value: 1, rgb: b }], t);
+}
+
+/** The one colour rule: the map, legend, place card and pointer label all use it. */
+export function scalarColor(
+  metricId: ScalarId,
+  value: number,
+  mode: ColorRenderMode,
+  colorblindSafe = false
+): [number, number, number] {
+  const [minVal, maxVal] = scalarMetadata(metricId).domain;
+  const norm = Math.max(0, Math.min(1, (value - minVal) / (maxVal - minVal)));
+  const bands = mode === 'categorical';
+  const utciBand = () => {
+    const i = UTCI_STRESS_CATEGORIES.findIndex((cat) => value > cat.minC && value <= cat.maxC);
+    return i >= 0 ? i : value <= -40 ? 0 : UTCI_STRESS_CATEGORIES.length - 1;
+  };
+
+  if (colorblindSafe && metricId === 'heat_index') return heatIndexColorblind(value, bands);
+  if (colorblindSafe) {
+    const t = !bands
+      ? norm
+      : metricId === 'utci'
+      ? utciBand() / (UTCI_STRESS_CATEGORIES.length - 1)
+      : Math.floor(norm * 9.999) / 9;
+    return interpolateStops(COLORBLIND_PERCEPTUAL_STOPS, t);
+  }
+  if (!bands) return interpolateStops(getContinuousStops(metricId), value);
+  if (metricId === 'utci') return [...UTCI_STRESS_CATEGORIES[utciBand()]!.rgb];
+  if (metricId === 'heat_index') {
+    return [...HEAT_INDEX_LEVELS.find((l) => value >= l.minC && value < l.maxC)!.rgb];
+  }
+  // Discrete stepped bands (8 evenly spaced thermal tiers)
+  const step = Math.floor(norm * 7.999) / 7;
+  return interpolateStops(getContinuousStops(metricId), minVal + step * (maxVal - minVal));
+}
+
+/** RGBA8 lookup table with LUT_SIZE entries for O(1) GPU colour sampling. */
 export function buildColormapLUT(
-  metricId: MetricId,
+  metricId: ScalarId,
   mode: ColorRenderMode,
   colorblindSafe = false
 ): Uint8Array {
-  const lut = new Uint8Array(256 * 4);
-  const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
-
-  for (let i = 0; i < 256; i++) {
-    const norm = i / 255;
-    const value = minVal + norm * (maxVal - minVal);
-    let rgb: [number, number, number];
-
-    if (colorblindSafe) {
-      if (mode === 'categorical') {
-        const quantized = Math.floor(norm * 9.999) / 9;
-        rgb = interpolateStops(COLORBLIND_PERCEPTUAL_STOPS, quantized);
-      } else {
-        rgb = interpolateStops(COLORBLIND_PERCEPTUAL_STOPS, norm);
-      }
-    } else if (mode === 'categorical') {
-      if (metricId === 'utci') {
-        // Exact official 10 UTCI stress bands
-        const match =
-          UTCI_STRESS_CATEGORIES.find((cat) => value > cat.minC && value <= cat.maxC) ??
-          (value <= -40 ? UTCI_STRESS_CATEGORIES[0]! : UTCI_STRESS_CATEGORIES[9]!);
-        rgb = [...match.rgb];
-      } else {
-        // Discrete stepped bands (8 evenly spaced thermal tiers)
-        const step = Math.floor(norm * 7.999) / 7;
-        const steppedVal = minVal + step * (maxVal - minVal);
-        rgb = interpolateStops(getContinuousStops(metricId), steppedVal);
-      }
-    } else {
-      rgb = interpolateStops(getContinuousStops(metricId), value);
-    }
-
-    const offset = i * 4;
-    lut[offset] = rgb[0];
-    lut[offset + 1] = rgb[1];
-    lut[offset + 2] = rgb[2];
-    lut[offset + 3] = 255;
+  const lut = new Uint8Array(LUT_SIZE * 4);
+  const [minVal, maxVal] = scalarMetadata(metricId).domain;
+  for (let i = 0; i < LUT_SIZE; i++) {
+    const value = minVal + (i / (LUT_SIZE - 1)) * (maxVal - minVal);
+    lut.set([...scalarColor(metricId, value, mode, colorblindSafe), 255], i * 4);
   }
-
   return lut;
 }
 
+/** Five colours from the low to the high end of one heat index level, as the map draws them. */
+export function heatLevelColors(
+  level: { minC: number; maxC: number },
+  mode: ColorRenderMode,
+  colorblindSafe = false
+): string[] {
+  const lo = Number.isFinite(level.minC) ? level.minC : COMFORTABLE_FROM_C;
+  const hi = Number.isFinite(level.maxC) ? level.maxC : scalarMetadata('heat_index').domain[1];
+  return [0, 0.25, 0.5, 0.75, 1].map((t) => {
+    const rgb = scalarColor('heat_index', lo + 0.01 + t * (hi - lo - 0.02), mode, colorblindSafe);
+    return `rgb(${rgb.join(', ')})`;
+  });
+}
+
 /**
- * Generates a CSS linear-gradient string directly from the 256-entry LUT
+ * Generates a CSS linear-gradient string directly from the lookup table
  * so LegendHUD matches the WebGL2 shader pixel-for-pixel.
  */
 export function buildLegendGradientCSS(
-  metricId: MetricId,
+  metricId: ScalarId,
   mode: ColorRenderMode,
   colorblindSafe = false
 ): string {
   const lut = buildColormapLUT(metricId, mode, colorblindSafe);
   const stops: string[] = [];
-  const sampleCount = mode === 'categorical' ? 64 : 24;
+  // Dense enough that category edges in the continuous UTCI ramp stay sharp in the legend
+  const sampleCount = mode === 'categorical' ? 64 : 96;
   for (let i = 0; i <= sampleCount; i++) {
-    const idx = Math.min(255, Math.round((i / sampleCount) * 255));
+    const idx = Math.round((i / sampleCount) * (LUT_SIZE - 1));
     const o = idx * 4;
     const pct = ((i / sampleCount) * 100).toFixed(1);
     stops.push(`rgb(${lut[o]}, ${lut[o + 1]}, ${lut[o + 2]}) ${pct}%`);

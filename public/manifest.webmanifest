@@ -1,7 +1,7 @@
 {
-  "name": "Tarsier — Human Thermal Atlas",
+  "name": "Tarsier — Metro Manila heat map",
   "short_name": "Tarsier",
-  "description": "Interactive 3D thermal comfort atlas visualizing UTCI, Urban Heat Island effects, forecast uncertainty, and livability.",
+  "description": "See where it feels hot in Metro Manila, down to the neighbourhood.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0F172A",

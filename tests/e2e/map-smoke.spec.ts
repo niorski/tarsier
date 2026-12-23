@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { mockOpenMeteo } from './helpers/openMeteoMock';
 
 test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fetches, uncertainty scaling & inspector/compare flows', async ({
   page,
 }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
+  await mockOpenMeteo(page);
 
   let forecastRequestCount = 0;
   let forecastResponseCount = 0;
@@ -25,6 +27,10 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   await expect(page.getByText('TARSIER')).toBeVisible();
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('#hc-legend-hud')).toBeVisible();
+  // Expert controls are behind one button until asked for
+  await expect(page.locator('#hc-uncertainty-badge')).toHaveCount(0);
+  await page.click('#hc-options-btn');
+  await expect(page.locator('#hc-options-panel')).toBeVisible();
   await expect(page.locator('#hc-uncertainty-badge')).toBeVisible();
 
   // Wait deterministically for initial weather grid fetch response & Web Worker completion
@@ -48,6 +54,8 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   expect(forecastRequestCount).toBe(initialForecastCount);
 
   // Expand 10 UTCI stress bands in legend
+  await page.click('#hc-options-close');
+  await expect(page.locator('#hc-options-panel')).toHaveCount(0);
   await page.click('#hc-stress-key-toggle');
   await expect(page.locator('#hc-legend-hud')).toContainText('Extreme Heat Stress');
   await expect(page.locator('#hc-legend-hud')).toContainText('No Thermal Stress');
@@ -59,16 +67,14 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
     await expect(page.locator('#hc-hover-tooltip')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('#hc-legend-needle')).toBeVisible({ timeout: 5000 });
 
-    // Click map -> InspectorCard opens with all 3 tabs
+    // Click map -> the place card opens (level 2); one more tap opens the numbers (level 3)
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
     await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 5000 });
-    await expect(page.locator('#hc-inspector-card')).toContainText('Going Out');
+    await page.click('#hc-card-more-btn');
+    await expect(page.locator('#hc-inspector-card')).toContainText('Going out');
 
     await page.click('#hc-tab-uhi');
     await expect(page.locator('#hc-inspector-card')).toContainText('Local Climate Zone');
-
-    await page.click('#hc-tab-livability');
-    await expect(page.locator('#hc-inspector-card')).toContainText('Thermal Livability Score');
 
     // Pin first location to Compare
     await page.click('#hc-pin-compare-btn');
@@ -76,12 +82,14 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
     // Click a second spot and pin to Compare -> CompareDrawer opens automatically
     await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.55);
     await page.waitForTimeout(300);
+    await page.click('#hc-card-more-btn');
     await page.click('#hc-pin-compare-btn');
     await expect(page.locator('#hc-compare-drawer')).toBeVisible({ timeout: 5000 });
     await page.click('#hc-close-compare-btn');
   }
 
-  // Test horizon progression & uncertainty % increase (48h -> 14d -> 2050)
+  // Test horizon progression & uncertainty % increase (48h -> 14d); these live under Options
+  await page.click('#hc-options-btn');
   const badge48 = await page.locator('#hc-uncertainty-badge').innerText();
   const pct48 = Number(badge48.match(/(\d+)%/)?.[1] ?? 0);
 
@@ -94,13 +102,10 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   const pct14 = Number(badge14.match(/(\d+)%/)?.[1] ?? 0);
   expect(pct14).toBeGreaterThan(pct48);
 
-  await page.click('#hc-horizon-2050');
-  await page.waitForTimeout(600);
-  const badge2050 = await page.locator('#hc-uncertainty-badge').innerText();
-  const pct2050 = Number(badge2050.match(/(\d+)%/)?.[1] ?? 0);
-  expect(pct2050).toBeGreaterThanOrEqual(45);
+  // Climate horizons and the relocation score are no longer offered
+  await expect(page.locator('#hc-horizon-2035, #hc-horizon-2050, #hc-tab-livability')).toHaveCount(0);
 
-  // Toggle 3D mode & Dark basemap style
+  // Toggle 3D mode
   await page.click('#hc-3d-btn');
   await expect(page.locator('#hc-3d-btn')).toHaveAttribute('aria-pressed', 'true');
 

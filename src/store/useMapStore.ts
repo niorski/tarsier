@@ -1,25 +1,26 @@
 import { create } from 'zustand';
+import type { SurfaceHeatInfo } from '../data/metroManila';
 import type { MapTheme } from '../map/BasemapAdapter';
+import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
-  ClimateScenario,
   ColorRenderMode,
   ExposureMode,
-  GoingOutAdvice,
   HourlyThermalPoint,
-  LivabilityProfile,
   MetricId,
-  MicroclimateRayResult,
   ProjectionHorizon,
   TemperatureUnit,
-  UHIDecomposition,
   UncertaintyResult,
   UrbanMorphologyCell,
   WindUnit,
 } from '../thermal/types';
 
+/** 'feels_like' = forecast metrics; 'surface_heat' = the fixed satellite layer. */
+export type MapView = 'feels_like' | 'surface_heat';
+
 export interface HoverReadout {
   lngLat: [number, number];
   point: [number, number];
+  /** Value of the active metric, or surface heat in the 'surface_heat' view */
   value: number;
   utciC: number;
   uhiDeltaC: number;
@@ -34,11 +35,13 @@ export interface InspectedLocationData {
   isRefining: boolean;
   isExactOpenMeteo: boolean;
   morphology: UrbanMorphologyCell;
-  uhi: UHIDecomposition;
-  microclimate: MicroclimateRayResult;
   timeline: HourlyThermalPoint[];
-  advice: GoingOutAdvice;
-  livability: LivabilityProfile;
+  /** Metro Manila city containing the point, if any */
+  cityName: string | null;
+  /** Why this spot is hotter or cooler than the metro at the selected hour; null outside Metro Manila */
+  fine: FinePointSummary | null;
+  /** Share of Metro Manila's land with cooler ground (0..100 %), from satellite; null when there is none */
+  surfaceHeatRank: number | null;
 }
 
 export interface SavedCompareLocation {
@@ -47,13 +50,11 @@ export interface SavedCompareLocation {
   name: string;
   lngLat: [number, number];
   elevationM: number;
-  utciPeakC: number;
-  utciMinC: number;
-  nightRecoveryMeanC: number;
-  uhiDeltaC: number;
-  dewPointMeanC: number;
-  livability: LivabilityProfile;
-  missProbabilityPct: number;
+  /** Heat index over the forecast range */
+  hottestC: number;
+  coolestC: number;
+  nightMeanC: number;
+  surfaceHeatRank: number | null;
 }
 
 export interface ToastNotice {
@@ -67,11 +68,13 @@ interface InitialUrlParams {
   lng: number;
   zoom: number;
   metric: MetricId;
-  hourIndex: number;
+  /** Hour a shared link was made for */
+  linkedUtcMs: number;
   horizon: ProjectionHorizon;
   is3D: boolean;
   uhiEnabled: boolean;
   theme: MapTheme;
+  mapView: MapView;
 }
 
 function parseInitialHash(): Partial<InitialUrlParams> {
@@ -102,14 +105,15 @@ function parseInitialHash(): Partial<InitialUrlParams> {
   ];
   if (layer && validMetrics.includes(layer)) out.metric = layer;
 
-  const h = Number(sp.get('h'));
-  if (Number.isFinite(h) && h >= 0) out.hourIndex = Math.floor(h);
+  const t = Date.parse(`${sp.get('t') ?? ''}:00:00Z`);
+  if (Number.isFinite(t)) out.linkedUtcMs = t;
 
   const horizon = sp.get('horizon') as ProjectionHorizon | null;
-  if (horizon && ['48h', '7d', '14d', '2035', '2050'].includes(horizon)) {
+  if (horizon && ['48h', '7d', '14d'].includes(horizon)) {
     out.horizon = horizon;
   }
 
+  if (sp.get('view') === 'surface') out.mapView = 'surface_heat';
   if (sp.get('3d') === '1') out.is3D = true;
   if (sp.get('uhi') === '0') out.uhiEnabled = false;
 
@@ -140,6 +144,12 @@ export interface MapStoreState {
   terrainEnabled: boolean;
 
   // Layer & rendering
+  mapView: MapView;
+  showCityOutlines: boolean;
+  /** Metro Manila neighbourhood detail: 'outside' = the view does not touch Metro Manila */
+  fineStatus: 'outside' | 'loading' | 'ready' | 'error';
+  /** Satellite scene dates for the legend; null until loaded */
+  surfaceHeatInfo: SurfaceHeatInfo | null;
   activeMetric: MetricId;
   colorMode: ColorRenderMode;
   colorblindSafe: boolean;
@@ -156,8 +166,9 @@ export interface MapStoreState {
 
   // Time & projection horizon
   horizon: ProjectionHorizon;
-  climateScenario: ClimateScenario;
   hourIndex: number;
+  /** Hour asked for by a shared link; ignored once it is in the past */
+  linkedUtcMs: number | null;
   hoursCount: number;
   hourlyIsoUtc: string[];
   timestampsUtcMs: number[];
@@ -168,20 +179,26 @@ export interface MapStoreState {
   viewportMeanMissPct: number;
   viewportMeanSigmaC: number;
   usedEnsemble: boolean;
-  usedCmip6: boolean;
   activeUncertaintySample: UncertaintyResult | null;
 
   // Data status
   isFetchingWeather: boolean;
   isComputingWorker: boolean;
-  isFallbackData: boolean;
+  /**
+   * Where the weather on screen comes from: 'live' (fresh), 'cached' (last good forecast
+   * shown because the refresh failed; see weatherFetchedAtMs) or 'unavailable' (nothing
+   * real to show, so no overlay is drawn). Never synthetic.
+   */
+  weatherDataStatus: 'live' | 'cached' | 'unavailable';
+  /** When the forecast on screen was fetched (epoch ms), if known */
+  weatherFetchedAtMs: number | null;
   lastUpdatedLabel: string;
   toast: ToastNotice | null;
 
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
   inspected: InspectedLocationData | null;
-  inspectorTab: 'going_out' | 'uhi' | 'livability';
+  inspectorTab: 'going_out' | 'uhi';
   compareLocations: SavedCompareLocation[];
   isCompareOpen: boolean;
   isAboutOpen: boolean;
@@ -190,6 +207,8 @@ export interface MapStoreState {
   setTheme: (theme: MapTheme) => void;
   set3D: (enabled: boolean) => void;
   setTerrainEnabled: (enabled: boolean) => void;
+  setMapView: (view: MapView) => void;
+  setShowCityOutlines: (show: boolean) => void;
   setActiveMetric: (metric: MetricId) => void;
   setColorMode: (mode: ColorRenderMode) => void;
   setColorblindSafe: (enabled: boolean) => void;
@@ -202,7 +221,6 @@ export interface MapStoreState {
   setTempUnit: (unit: TemperatureUnit) => void;
   setWindUnit: (unit: WindUnit) => void;
   setHorizon: (horizon: ProjectionHorizon) => void;
-  setClimateScenario: (scenario: ClimateScenario) => void;
   setHourIndex: (idx: number) => void;
   stepHourIndex: () => void;
   setIsPlaying: (playing: boolean) => void;
@@ -213,21 +231,21 @@ export interface MapStoreState {
     hourlyIsoUtc: string[];
     timestampsUtcMs: number[];
     usedEnsemble: boolean;
-    usedCmip6?: boolean;
     viewportMeanMissPct: number;
     viewportMeanSigmaC: number;
   }) => void;
   setStatusFlags: (flags: {
     isFetchingWeather?: boolean;
     isComputingWorker?: boolean;
-    isFallbackData?: boolean;
+    weatherDataStatus?: 'live' | 'cached' | 'unavailable';
+    weatherFetchedAtMs?: number | null;
     lastUpdatedLabel?: string;
   }) => void;
   showToast: (kind: ToastNotice['kind'], message: string) => void;
   clearToast: () => void;
   setHoverReadout: (hover: HoverReadout | null) => void;
   setInspected: (data: InspectedLocationData | null) => void;
-  setInspectorTab: (tab: 'going_out' | 'uhi' | 'livability') => void;
+  setInspectorTab: (tab: 'going_out' | 'uhi') => void;
   pinInspectedToCompare: () => void;
   removeCompareLocation: (id: string) => void;
   setCompareOpen: (open: boolean) => void;
@@ -245,10 +263,14 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   is3D: hashInit.is3D ?? false,
   terrainEnabled: false,
 
-  activeMetric: hashInit.metric ?? 'utci',
+  mapView: hashInit.mapView ?? 'feels_like',
+  showCityOutlines: true,
+  fineStatus: 'outside',
+  surfaceHeatInfo: null,
+  activeMetric: hashInit.metric ?? 'heat_index',
   colorMode: 'continuous',
   colorblindSafe: false,
-  opacity: 0.68,
+  opacity: 0.8,
   showContours: false,
   showUncertaintyHatch: true,
   showNaturalFeatures: true,
@@ -259,8 +281,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   windUnit: 'ms',
 
   horizon: hashInit.horizon ?? '48h',
-  climateScenario: 'ssp245',
-  hourIndex: hashInit.hourIndex ?? 0,
+  hourIndex: 0,
+  linkedUtcMs: hashInit.linkedUtcMs ?? null,
   hoursCount: 48,
   hourlyIsoUtc: [],
   timestampsUtcMs: [],
@@ -270,12 +292,12 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   viewportMeanMissPct: 11,
   viewportMeanSigmaC: 1.05,
   usedEnsemble: false,
-  usedCmip6: false,
   activeUncertaintySample: null,
 
   isFetchingWeather: false,
   isComputingWorker: false,
-  isFallbackData: false,
+  weatherDataStatus: 'live',
+  weatherFetchedAtMs: null,
   lastUpdatedLabel: '',
   toast: null,
 
@@ -290,7 +312,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setTheme: (theme) => set({ theme }),
   set3D: (is3D) => set({ is3D }),
   setTerrainEnabled: (terrainEnabled) => set({ terrainEnabled }),
-  setActiveMetric: (activeMetric) => set({ activeMetric }),
+  setMapView: (mapView) => set({ mapView }),
+  setShowCityOutlines: (showCityOutlines) => set({ showCityOutlines }),
+  setActiveMetric: (activeMetric) => set({ activeMetric, mapView: 'feels_like' }),
   setColorMode: (colorMode) => set({ colorMode }),
   setColorblindSafe: (colorblindSafe) => set({ colorblindSafe }),
   setOpacity: (opacity) => set({ opacity }),
@@ -307,7 +331,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       isPlaying: false,
       hourIndex: horizon === s.horizon ? s.hourIndex : Math.min(s.hourIndex, horizon === '7d' ? 167 : horizon === '14d' ? 335 : 47),
     })),
-  setClimateScenario: (climateScenario) => set({ climateScenario }),
   setHourIndex: (hourIndex) =>
     set((s) => ({
       hourIndex: Math.max(0, Math.min(Math.max(0, s.hoursCount - 1), hourIndex)),
@@ -328,7 +351,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       hourlyIsoUtc: meta.hourlyIsoUtc,
       timestampsUtcMs: meta.timestampsUtcMs,
       usedEnsemble: meta.usedEnsemble,
-      usedCmip6: meta.usedCmip6 ?? false,
       viewportMeanMissPct: meta.viewportMeanMissPct,
       viewportMeanSigmaC: meta.viewportMeanSigmaC,
       hourIndex: Math.min(s.hourIndex, Math.max(0, meta.hoursCount - 1)),
@@ -359,20 +381,10 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
     const usedSlots = new Set(compareLocations.map((c) => c.slotLabel));
     const freeSlot = slots.find((sl) => !usedSlots.has(sl));
 
-    const utcis = inspected.timeline.map((p) => p.utciC);
-    const utciPeakC = utcis.length > 0 ? Math.max(...utcis) : 25;
-    const utciMinC = utcis.length > 0 ? Math.min(...utcis) : 18;
-    const dewMean =
-      inspected.timeline.length > 0
-        ? inspected.timeline.reduce((a, b) => a + b.dewPointC, 0) / inspected.timeline.length
-        : 16;
-    const meanMiss =
-      inspected.timeline.length > 0
-        ? Math.round(
-            inspected.timeline.reduce((a, b) => a + b.uncertainty.missProbabilityPct, 0) /
-              inspected.timeline.length
-          )
-        : 18;
+    const byHour = inspected.timeline.filter((p) => Number.isFinite(p.heatIndexC));
+    const values = byHour.map((p) => p.heatIndexC);
+    const nights = byHour.filter((p) => p.ghiWm2 < 15).map((p) => p.heatIndexC);
+    const name = inspected.cityName ? `${inspected.cityName} (${inspected.name})` : inspected.name;
 
     const nextList = [...compareLocations];
     if (!freeSlot && nextList.length >= 3) {
@@ -382,16 +394,13 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
     const entry: SavedCompareLocation = {
       id: inspected.id,
       slotLabel: reassignedSlot,
-      name: inspected.name,
+      name,
       lngLat: inspected.lngLat,
       elevationM: inspected.elevationM,
-      utciPeakC,
-      utciMinC,
-      nightRecoveryMeanC: inspected.livability.nightRecoveryMeanC,
-      uhiDeltaC: inspected.uhi.totalAirDeltaC,
-      dewPointMeanC: dewMean,
-      livability: inspected.livability,
-      missProbabilityPct: meanMiss,
+      hottestC: values.length ? Math.max(...values) : NaN,
+      coolestC: values.length ? Math.min(...values) : NaN,
+      nightMeanC: nights.length ? nights.reduce((a, b) => a + b, 0) / nights.length : NaN,
+      surfaceHeatRank: inspected.surfaceHeatRank,
     };
     nextList.push(entry);
     // Keep canonical slot letters A, B, C
@@ -405,7 +414,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       toast: {
         id: Date.now(),
         kind: 'info',
-        message: `Pinned "${inspected.name}" as Slot ${normalized[normalized.length - 1]!.slotLabel} for relocation comparison`,
+        message: `Saved ${name} to compare`,
       },
     });
   },

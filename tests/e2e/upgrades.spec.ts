@@ -1,67 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-function buildMockForecastResponse(urlStr: string) {
-  const url = new URL(urlStr);
-  const lats = (url.searchParams.get('latitude') ?? '14.6').split(',').map(Number);
-  const lngs = (url.searchParams.get('longitude') ?? '121.0').split(',').map(Number);
-  const days = Number(url.searchParams.get('forecast_days') ?? '2');
-  const hours = Math.max(24, days * 24);
-
-  const start = new Date();
-  start.setUTCMinutes(0, 0, 0);
-  start.setUTCHours(0);
-  const times: string[] = [];
-  for (let h = 0; h < hours; h++) {
-    const t = new Date(start.getTime() + h * 3_600_000);
-    times.push(t.toISOString().slice(0, 16));
-  }
-
-  return lats.map((lat, i) => {
-    const lng = lngs[i] ?? lngs[0] ?? 121.0;
-    // Steep coastal/spatial gradient so any coordinate drift on resize triggers a > 0.3 °C shift
-    const rawBase =
-      27.0 + Math.sin(lng * 0.05) * 4.0 + (lng - 120.8) * 3.5 - (lat - 14.5) * 1.5;
-    const baseTa = Math.max(-30, Math.min(42, rawBase));
-
-    const temperature_2m: number[] = [];
-    const relative_humidity_2m: number[] = [];
-    const wind_speed_10m: number[] = [];
-    const shortwave_radiation_instant: number[] = [];
-    const direct_normal_irradiance_instant: number[] = [];
-    const diffuse_radiation_instant: number[] = [];
-    const cloud_cover: number[] = [];
-
-    for (let h = 0; h < hours; h++) {
-      const hourOfDay = h % 24;
-      const diurnal = Math.sin(((hourOfDay - 6) / 24) * Math.PI * 2);
-      const sun = Math.max(0, Math.sin(((hourOfDay - 6) / 12) * Math.PI));
-      temperature_2m.push(Number((baseTa + diurnal * 3.5).toFixed(2)));
-      relative_humidity_2m.push(Math.round(Math.max(35, Math.min(92, 68 - diurnal * 14))));
-      wind_speed_10m.push(Number((1.8 + Math.max(0, Math.cos(lat * 0.1)) * 1.8).toFixed(2)));
-      const ghi = Math.round(sun * 760);
-      shortwave_radiation_instant.push(ghi);
-      direct_normal_irradiance_instant.push(Math.round(ghi * 0.72));
-      diffuse_radiation_instant.push(Math.round(ghi * 0.28));
-      cloud_cover.push(Math.round(25 + (Math.abs(Math.sin(lng * 0.2)) * 35)));
-    }
-
-    return {
-      latitude: lat,
-      longitude: lng,
-      elevation: lng > 120.95 ? 12 : 0,
-      hourly: {
-        time: times,
-        temperature_2m,
-        relative_humidity_2m,
-        wind_speed_10m,
-        shortwave_radiation_instant,
-        direct_normal_irradiance_instant,
-        diffuse_radiation_instant,
-        cloud_cover,
-      },
-    };
-  });
-}
+import { buildMockForecastResponse } from './helpers/openMeteoMock';
 
 test('resize invariance, seamless zoom-out backdrop, natural features toggle, and About modal work reliably', async ({
   page,
@@ -137,7 +75,9 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   ).toBeLessThanOrEqual(0.1);
 
   // Verify natural features legend & toggle
+  await page.click('#hc-legend-more-toggle');
   await expect(page.locator('#hc-natural-legend')).toBeVisible();
+  await page.click('#hc-options-btn');
   const natureToggle = page.locator('#hc-nature-toggle');
   await expect(natureToggle).toBeVisible();
   await expect(natureToggle).toBeChecked();
@@ -150,12 +90,18 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   await page.click('#hc-about-btn');
   await expect(page.locator('#hc-about-modal')).toBeVisible();
   await expect(page.locator('#hc-about-modal')).toContainText('Open-Meteo');
-  await expect(page.locator('#hc-about-modal')).toContainText('CMIP6');
+  await expect(page.locator('#hc-about-modal')).not.toContainText('CMIP6');
   await expect(page.locator('#hc-about-modal')).toContainText('UTCI');
+  await expect(page.locator('#hc-about-modal')).toContainText('PAGASA');
+  await expect(page.locator('#hc-about-modal')).toContainText('not a PAGASA product');
+  for (const source of ['OpenStreetMap', 'ESA WorldCover', 'Landsat 8', 'NAMRIA']) {
+    await expect(page.locator('#hc-about-modal')).toContainText(source);
+  }
   await page.keyboard.press('Escape');
   await expect(page.locator('#hc-about-modal')).toHaveCount(0);
 
   // Reopen & close via button
+  await page.click('#hc-options-btn');
   await page.click('#hc-about-btn');
   await expect(page.locator('#hc-about-modal')).toBeVisible();
   await page.click('#hc-close-about-btn');

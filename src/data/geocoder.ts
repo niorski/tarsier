@@ -9,68 +9,25 @@ export interface GeocodeMatch {
   source: 'coordinates' | 'open-meteo' | 'nominatim' | 'preset';
 }
 
-export const FEATURED_CITIES: readonly GeocodeMatch[] = [
-  {
-    id: 'preset-manila',
-    name: 'Manila',
-    subtitle: 'Tropical Coastal Megacity • Philippines',
-    lat: 14.5995,
-    lng: 120.9842,
-    elevationM: 12,
-    zoomHint: 11,
-    source: 'preset',
-  },
-  {
-    id: 'preset-tokyo',
-    name: 'Tokyo',
-    subtitle: 'High-Density Urban Canyon • Japan',
-    lat: 35.6812,
-    lng: 139.7671,
-    elevationM: 36,
-    zoomHint: 12,
-    source: 'preset',
-  },
-  {
-    id: 'preset-phoenix',
-    name: 'Phoenix',
-    subtitle: 'Arid Desert Heat Basin • USA',
-    lat: 33.4484,
-    lng: -112.074,
-    elevationM: 331,
-    zoomHint: 11,
-    source: 'preset',
-  },
-  {
-    id: 'preset-singapore',
-    name: 'Singapore',
-    subtitle: 'Equatorial Biophilic Metro • Singapore',
-    lat: 1.3521,
-    lng: 103.8198,
-    elevationM: 15,
-    zoomHint: 12,
-    source: 'preset',
-  },
-  {
-    id: 'preset-paris',
-    name: 'Paris',
-    subtitle: 'Temperate European UHI Core • France',
-    lat: 48.8566,
-    lng: 2.3522,
-    elevationM: 35,
-    zoomHint: 12,
-    source: 'preset',
-  },
-  {
-    id: 'preset-reykjavik',
-    name: 'Reykjavik',
-    subtitle: 'Subpolar Coastal Wind • Iceland',
-    lat: 64.1466,
-    lng: -21.9426,
-    elevationM: 14,
-    zoomHint: 11,
-    source: 'preset',
-  },
-];
+/** Shown before anything is typed. */
+export const FEATURED_CITIES: readonly GeocodeMatch[] = (
+  [
+    ['Manila', 14.5995, 120.9842],
+    ['Quezon City', 14.6507, 121.0494],
+    ['Caloocan', 14.6566, 120.984],
+    ['Makati', 14.5547, 121.0244],
+    ['Pasig', 14.5764, 121.0851],
+    ['Taguig', 14.5176, 121.0509],
+  ] as const
+).map(([name, lat, lng]) => ({
+  id: `preset-${name.toLowerCase().replace(' ', '-')}`,
+  name,
+  subtitle: 'Metro Manila',
+  lat,
+  lng,
+  zoomHint: 13,
+  source: 'preset' as const,
+}));
 
 function parseCoordinateQuery(query: string): GeocodeMatch | null {
   const match = query

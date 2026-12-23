@@ -1,41 +1,52 @@
-# Tarsier — Human Thermal Atlas
+# Tarsier: a heat map for Metro Manila
 
-An interactive, keyless 3D web mapping application and installable PWA that visualizes how hot or cold it actually feels anywhere on Earth — combining **UTCI** and 8 complementary thermal layers, real-time **Urban Heat Island (UHI)** modeling from OpenFreeMap vector morphology, 3D buildings & terrain, explicit **projection error likelihood (`% likely off`)**, and actionable **Going-Out** & **Relocation Livability** tools.
+Tarsier shows **where it feels hot in Metro Manila, down to the neighbourhood**. Open it and you see a heat map. Tap a place for the numbers. Tap again for the reasons.
 
-**Live App:** https://niorski.github.io/tarsier/
+**Live app:** https://niorski.github.io/tarsier/
 
----
+It is a free public-good and portfolio project. It is **not an official PAGASA product**; follow [PAGASA](https://www.pagasa.dost.gov.ph/) for warnings.
 
-## Key Capabilities
+## Three levels of detail
 
-- **9 Thermal Layers**:
-  - **UTCI** (Bröde et al. 2012 210-term polynomial with operational clamping, validity flags, and 10 stress categories — validated within `±0.05 °C` against `pythermalcomfort`)
-  - **Solar Mean Radiant Temperature (MRT)**, **Outdoor WBGT** *(modeled screening estimate)*, **Heat Index** (NOAA Rothfusz), **Apparent Temp**, **Urban Heat Island (ΔT)**, **Air Temperature (2 m)**, **Wet-Bulb** (Stull 2011), and **Dew Point**
-- **Urban Heat Island & 3D Microclimate**:
-  - Samples real vector-tile `building`, `landuse`, `landcover`, `park`, and `water` geometry into an Oke / LCZ-informed canopy + radiant UHI model with wind and cloud damping.
-  - 3D mode tilts the camera, renders 3D extruded buildings across all 4 styles (`Light`, `Detailed`, `Dark`, `Satellite`), supports keyless **AWS Terrarium 3D terrain**, syncs directional light to solar position, projects dynamic 3D shadows at high zoom, and raycasts 16-azimuth **Sky View Factor (SVF)** + building shade occlusion on clicked points.
-- **Projection Uncertainty (`% likely off`) & Multi-Horizon Forecasts**:
-  - Seamless switching across **48h**, **7d**, **14d** (31-member GFS Ensemble spread), and **2035 / 2050** (`SSP2-4.5` / `SSP5-8.5`) outlooks.
-  - Displays explicit probability that true UTCI deviates by `> ±2.0 °C`, interactive error breakdown popover, `p10–p90` confidence cone, and WebGL2 cartographic uncertainty hatching.
-- **Going-Out & Where-to-Move Decision Tools**:
-  - Going-Out Advisor (best outdoor window, peak hazard window, Walk/Run/Commute ratings, sun-vs-shade cooling relief).
-  - 0–100 Thermal Livability Score, 2035/2050 extreme-heat trajectory, and side-by-side 2–3 location comparison (`A / B / C`).
+1. **The map.** Heat index in PAGASA's five levels (Comfortable, Caution, Extreme Caution, Danger, Extreme Danger), with shading inside each level so parks and dense blocks stand out.
+2. **One tap.** How hot it feels, what that level means, how much shade helps, and the best and hottest times to be outside.
+3. **A second tap.** Why the spot is hotter or cooler (packed buildings, pavement, few trees, water nearby), and every measurement behind it.
 
----
+A second layer, **Ground heat**, shows how hot the ground and roofs get, seen by satellite.
 
-## Local Development
+## How the map is made, and what it can't tell you
+
+| Layer | How | Limits |
+|---|---|---|
+| Feels like | Live regional forecast (Open-Meteo, ECMWF ~9 km), adjusted on a ~100 m grid for buildings, pavement, greenery and water | An **estimate**, not a measurement. The forecast sets the overall level; land data only spreads it between neighbourhoods. Not yet checked against weather stations |
+| Ground heat | 11 clear dry-season mornings from Landsat 8, 2013–2021 | A **rank** ("hotter than 85% of Metro Manila"), never degrees, and never what people feel |
+
+Neighbourhood detail covers the 17 cities of Metro Manila. Elsewhere the app shows the regional forecast only. If the weather service is unavailable it says so; it never invents values.
+
+The method, file formats and wording rules are in [docs/07-metro-manila-heatmap.md](docs/07-metro-manila-heatmap.md). The land and satellite files come from [pipeline/](pipeline/README.md).
+
+## For experts
+
+Under **Options**: UTCI, mean radiant temperature, outdoor WBGT (modelled screening estimate), apparent temperature, urban heat island, air temperature, wet-bulb and dew point; 3D buildings and terrain; forecast range up to 14 days with a rough "chance this is off" figure; contours; colour-blind friendly colours; and side-by-side comparison of places.
+
+## How it is built
+
+A static web app with no backend and no API keys: React, TypeScript, MapLibre and a WebGL heat layer, with the heat calculations in a web worker. It installs on a phone as an app.
 
 ```bash
 npm install
 npm run dev
 ```
 
-### Verification Commands
-
 ```bash
-npm run typecheck   # Strict TypeScript check
-npm run test        # Vitest physics, UTCI golden vectors & architecture boundary tests
-npm run build       # Production build
-npm run build:pages # Production build targeting /tarsier/ GitHub Pages subpath
-npm run test:e2e    # Playwright end-to-end smoke suite
+npm run typecheck   # types
+npm run test        # heat formulas against published values, data files, map maths
+npm run build       # production build
+npm run test:e2e    # browser tests (simulated weather)
 ```
+
+Rules for contributors are in [AGENTS.md](AGENTS.md).
+
+## Sources
+
+Open-Meteo and ECMWF (weather) · © OpenStreetMap contributors via OpenFreeMap (map, buildings, roads) · ESA WorldCover 2021 (greenery, water, built-up land) · USGS/NASA Landsat 8 (ground heat) · City outlines: NAMRIA and PSA through OCHA, via faeldon/philippines-json-maps

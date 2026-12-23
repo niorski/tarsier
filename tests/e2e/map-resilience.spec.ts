@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { mockOpenMeteo } from './helpers/openMeteoMock';
 
 test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
   test('fails over cleanly to CARTO CDN when tiles.openfreemap.org is blocked', async ({ page }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    await mockOpenMeteo(page);
 
     let cartoRequests = 0;
     await page.route('**/*openfreemap.org/**', (route) => route.abort('failed'));
@@ -36,6 +38,7 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    await mockOpenMeteo(page);
 
     let rasterLabelTiles = 0;
     await page.route('**/maplibre-gl-worker.mjs*', (route) => route.abort('failed'));
@@ -67,6 +70,7 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    await mockOpenMeteo(page);
 
     // Simulate a browser with Hardware Acceleration / WebGL2 disabled
     await page.addInitScript(() => {
@@ -111,7 +115,7 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
 
       await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
       await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 10_000 });
-      await expect(page.locator('#hc-inspector-card')).toContainText('Going Out');
+      await expect(page.locator('#hc-card-level')).toBeVisible();
     }
 
     // Verify canvas actually painted colorful non-solid thermal/basemap pixels
@@ -129,6 +133,38 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
       return seen.size;
     });
     expect(distinctColors).toBeGreaterThan(8);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('shows "no data" and no thermal values when Open-Meteo is unreachable (never invented data)', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    let forecastAttempts = 0;
+    await page.route('**/*open-meteo.com/**', (route) => {
+      forecastAttempts++;
+      return route.abort('failed');
+    });
+
+    await page.goto('/#lat=14.5995&lng=120.9842&z=11.0', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => forecastAttempts, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+
+    const notice = page.locator('#hc-data-status-notice');
+    await expect(notice).toBeVisible({ timeout: 15_000 });
+    await expect(notice).toHaveAttribute('data-status', 'unavailable');
+    await expect(page.locator('#hc-legend-hud')).not.toContainText(/climatology/i);
+
+    // Hovering the map shows no thermal reading: there is no data to read
+    const box = await page.locator('#hc-map-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      await page.mouse.move(box.x + box.width * 0.52, box.y + box.height * 0.5);
+      await page.waitForTimeout(800);
+      await expect(page.locator('#hc-hover-tooltip')).toHaveCount(0);
+    }
 
     expect(pageErrors).toEqual([]);
   });
