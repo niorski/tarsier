@@ -141,9 +141,9 @@ export const LegendHUD: React.FC = () => {
       aria-label={COPY.legend.ariaLabel}
       className={`pointer-events-auto w-full shrink-0 ${hasInspected ? 'max-md:hidden' : ''}`}
     >
-      <div className="hc-panel rounded-2xl px-3 pt-1.5 pb-2">
+      <div className="hc-panel rounded-2xl px-3 pt-1 pb-1.5">
         {/* Header: the help button floats in the corner so the header stays two lines tall */}
-        <div className="relative min-h-9 pr-11">
+        <div className="relative min-h-8 pr-11">
           <p className="m-0 text-xs leading-snug text-[var(--hc-text-muted)]">
             <span id="hc-legend-title" className="mr-1.5 text-sm leading-tight font-bold text-[var(--hc-text)]">
               {title}
@@ -175,7 +175,7 @@ export const LegendHUD: React.FC = () => {
 
         {/* Colour key */}
         {isLevels ? (
-          <div className="relative mt-1 [@media(hover:hover)]:pt-6">
+          <div className="relative mt-0.5 [@media(hover:hover)]:pt-6">
             {hoverValue !== null && (
               <Needle
                 leftPct={levelBarPosition(hoverValue, [minDomain, maxDomain])}
@@ -221,7 +221,7 @@ export const LegendHUD: React.FC = () => {
             </ol>
           </div>
         ) : (
-          <div className="relative mt-1 [@media(hover:hover)]:pt-6">
+          <div className="relative mt-0.5 [@media(hover:hover)]:pt-6">
             {hoverValue !== null && (
               <Needle
                 leftPct={normalizeMetricValue(scalarId, hoverValue)}

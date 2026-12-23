@@ -25,7 +25,7 @@ export const LayerSwitch: React.FC = () => {
       <div
         role="group"
         aria-label={COPY.layers.groupLabel}
-        className="hc-panel pointer-events-auto flex min-w-0 max-w-[270px] flex-1 items-center gap-1 rounded-xl p-px md:w-[280px] md:flex-none"
+        className="hc-panel pointer-events-auto flex min-w-0 max-w-[270px] flex-1 items-center gap-1 rounded-xl p-0 md:w-[280px] md:flex-none"
       >
         <button
           id="hc-view-feels-like"
@@ -54,7 +54,7 @@ export const LayerSwitch: React.FC = () => {
       <div
         role="group"
         aria-label={COPY.units.groupLabel}
-        className="hc-panel pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-xl p-px text-sm font-bold"
+        className="hc-panel pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-xl p-0 text-sm font-bold"
       >
         {(['C', 'F'] as const).map((u) => (
           <button

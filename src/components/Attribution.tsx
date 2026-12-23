@@ -8,7 +8,7 @@ export const Attribution: React.FC = () => {
   return (
     <div
       id="hc-attribution"
-      className="hc-panel pointer-events-auto flex flex-nowrap items-center justify-end gap-x-2 self-end rounded-lg px-2 py-0.5 text-[11px] leading-tight text-[var(--hc-text-muted)]"
+      className="hc-panel pointer-events-auto flex flex-nowrap items-center justify-end gap-x-2 self-end rounded-lg px-2 py-0 text-[11px] leading-tight text-[var(--hc-text-muted)]"
     >
       <span className="whitespace-nowrap">© OpenStreetMap, OpenFreeMap<span className="max-[379px]:hidden">, CARTO, Esri</span></span>
       <button

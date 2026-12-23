@@ -159,9 +159,9 @@ test.describe("Three levels of detail", () => {
     await expect(card).toContainText("Best time to be outside");
     await expect(card).toContainText("Hottest time");
     await expect(page.locator("#hc-card-details")).toHaveCount(0);
-    // No neighbourhood data in this build state: the button offers the numbers
+    // Inside Metro Manila the button explains the neighbourhood, in plain words
     await expect(page.locator("#hc-card-more-btn")).toContainText(
-      "See all the numbers",
+      /Why is it (hotter|cooler|like this) here\?/,
     );
 
     // Level 3
@@ -169,6 +169,12 @@ test.describe("Three levels of detail", () => {
     await expect(page.locator("#hc-card-details")).toBeVisible();
     await expect(page.locator("#hc-card-details")).toContainText(
       "All the numbers",
+    );
+    await expect(page.locator("#hc-why-reasons")).toContainText(
+      /Tightly packed buildings|Lots of pavement|Few trees|Trees and grass|Close to water/,
+    );
+    await expect(page.locator("#hc-card-details")).not.toContainText(
+      /NaN|undefined/,
     );
     await expect(page.locator("#hc-tab-going-out")).toBeVisible();
     await page.click("#hc-tab-uhi");
@@ -202,28 +208,57 @@ test.describe("Three levels of detail", () => {
       "Ground and roof temperature, not what you feel",
     );
     await expect(legend).toContainText("Landsat 8");
+    await expect(legend).toContainText(/20\d\d/);
+    await expect(legend).toContainText("Cooler ground");
+    await expect(legend).toContainText("Hotter ground");
+    // A rank, never degrees
+    await expect(legend).not.toContainText("°");
     // Slider does not apply to a layer that does not change by the hour
     await expect(page.locator("#hc-time-slider")).toHaveCount(0);
-    // Without neighbourhood data loaded the legend says so rather than inventing values
-    await expect(page.locator("#hc-ground-nodata")).toContainText(
-      "No ground heat data",
+
+    await page.waitForTimeout(500);
+    expect(requestCount()).toBe(before);
+
+    // Tapping shows where the spot ranks, not a temperature
+    const box = (await page.locator("#hc-map-canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await expect(page.locator("#hc-inspector-card")).toBeVisible({
+      timeout: 8000,
+    });
+    await expect(page.locator("#hc-card-level")).toContainText(
+      /hotter than \d+% of Metro Manila|No satellite reading here/,
     );
+    await expect(page.locator("#hc-card-value")).not.toContainText("°");
+    await page.click("#hc-close-inspector-btn");
 
     await page.click("#hc-view-feels-like");
     await expect(page.locator("#hc-time-slider")).toBeVisible();
     await expect(legend).toContainText("How hot it feels");
-    await page.waitForTimeout(500);
-    expect(requestCount()).toBe(before);
     expect(pageErrors).toEqual([]);
   });
 
-  test("says honestly when neighbourhood detail is not available", async ({
+  test("says when neighbourhood detail is ready", async ({ page }) => {
+    await loadMap(page);
+    await expect(page.locator("#hc-fine-status")).toHaveAttribute(
+      "data-status",
+      "ready",
+    );
+    await expect(page.locator("#hc-legend-hud")).toContainText(
+      "Neighbourhood detail is an estimate from buildings, trees and water.",
+    );
+  });
+
+  test("says honestly when the view is outside Metro Manila, including for Ground heat", async ({
     page,
   }) => {
-    await loadMap(page);
+    await loadMap(page, "/#lat=35.68&lng=139.76&z=9.0");
     const status = page.locator("#hc-fine-status");
     await expect(status).toHaveAttribute("data-status", "outside");
     await expect(status).toContainText("Regional forecast only");
+    await page.click("#hc-view-ground-heat");
+    await expect(page.locator("#hc-ground-nodata")).toContainText(
+      "No ground heat data for this view",
+    );
   });
 
   test("expert controls sit behind one named button and work with a keyboard", async ({
