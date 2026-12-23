@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import type { SurfaceHeatInfo } from '../data/metroManila';
 import type { MapTheme } from '../map/BasemapAdapter';
+import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
   ColorRenderMode,
   ExposureMode,
@@ -15,9 +17,13 @@ import type {
   WindUnit,
 } from '../thermal/types';
 
+/** 'feels_like' = forecast metrics; 'surface_heat' = the fixed satellite layer. */
+export type MapView = 'feels_like' | 'surface_heat';
+
 export interface HoverReadout {
   lngLat: [number, number];
   point: [number, number];
+  /** Value of the active metric, or surface heat in the 'surface_heat' view */
   value: number;
   utciC: number;
   uhiDeltaC: number;
@@ -36,6 +42,12 @@ export interface InspectedLocationData {
   microclimate: MicroclimateRayResult;
   timeline: HourlyThermalPoint[];
   advice: GoingOutAdvice;
+  /** Metro Manila city containing the point, if any */
+  cityName: string | null;
+  /** Why this spot is hotter or cooler than the metro at the selected hour; null outside Metro Manila */
+  fine: FinePointSummary | null;
+  /** Satellite ground/roof temperature here (°C); null when there is none */
+  surfaceHeatC: number | null;
 }
 
 export interface SavedCompareLocation {
@@ -68,6 +80,7 @@ interface InitialUrlParams {
   is3D: boolean;
   uhiEnabled: boolean;
   theme: MapTheme;
+  mapView: MapView;
 }
 
 function parseInitialHash(): Partial<InitialUrlParams> {
@@ -106,6 +119,7 @@ function parseInitialHash(): Partial<InitialUrlParams> {
     out.horizon = horizon;
   }
 
+  if (sp.get('view') === 'surface') out.mapView = 'surface_heat';
   if (sp.get('3d') === '1') out.is3D = true;
   if (sp.get('uhi') === '0') out.uhiEnabled = false;
 
@@ -136,6 +150,12 @@ export interface MapStoreState {
   terrainEnabled: boolean;
 
   // Layer & rendering
+  mapView: MapView;
+  showCityOutlines: boolean;
+  /** Metro Manila neighbourhood detail: 'outside' = the view does not touch Metro Manila */
+  fineStatus: 'outside' | 'loading' | 'ready' | 'error';
+  /** Satellite scene dates for the legend; null until loaded */
+  surfaceHeatInfo: SurfaceHeatInfo | null;
   activeMetric: MetricId;
   colorMode: ColorRenderMode;
   colorblindSafe: boolean;
@@ -191,6 +211,8 @@ export interface MapStoreState {
   setTheme: (theme: MapTheme) => void;
   set3D: (enabled: boolean) => void;
   setTerrainEnabled: (enabled: boolean) => void;
+  setMapView: (view: MapView) => void;
+  setShowCityOutlines: (show: boolean) => void;
   setActiveMetric: (metric: MetricId) => void;
   setColorMode: (mode: ColorRenderMode) => void;
   setColorblindSafe: (enabled: boolean) => void;
@@ -245,7 +267,11 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   is3D: hashInit.is3D ?? false,
   terrainEnabled: false,
 
-  activeMetric: hashInit.metric ?? 'utci',
+  mapView: hashInit.mapView ?? 'feels_like',
+  showCityOutlines: true,
+  fineStatus: 'outside',
+  surfaceHeatInfo: null,
+  activeMetric: hashInit.metric ?? 'heat_index',
   colorMode: 'continuous',
   colorblindSafe: false,
   opacity: 0.68,
@@ -289,7 +315,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setTheme: (theme) => set({ theme }),
   set3D: (is3D) => set({ is3D }),
   setTerrainEnabled: (terrainEnabled) => set({ terrainEnabled }),
-  setActiveMetric: (activeMetric) => set({ activeMetric }),
+  setMapView: (mapView) => set({ mapView }),
+  setShowCityOutlines: (showCityOutlines) => set({ showCityOutlines }),
+  setActiveMetric: (activeMetric) => set({ activeMetric, mapView: 'feels_like' }),
   setColorMode: (colorMode) => set({ colorMode }),
   setColorblindSafe: (colorblindSafe) => set({ colorblindSafe }),
   setOpacity: (opacity) => set({ opacity }),

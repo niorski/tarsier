@@ -863,6 +863,9 @@ export function useThermalController(
         microclimate: micro,
         timeline,
         advice,
+        cityName: null,
+        fine: null,
+        surfaceHeatC: null,
       };
       useMapStore.getState().setInspected(preview);
     }
@@ -909,6 +912,9 @@ export function useThermalController(
         microclimate: micro,
         timeline,
         advice,
+        cityName: null,
+        fine: null,
+        surfaceHeatC: null,
       };
       useMapStore.getState().setInspected(refined);
     } catch {

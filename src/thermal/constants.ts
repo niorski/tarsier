@@ -1,4 +1,11 @@
-import type { MetricId, MetricMetadata, UTCIStressCategory } from './types';
+import type {
+  HeatIndexLevel,
+  MetricId,
+  MetricMetadata,
+  ScalarId,
+  ScalarMetadata,
+  UTCIStressCategory,
+} from './types';
 
 export const STEFAN_BOLTZMANN = 5.670374419e-8; // W m^-2 K^-4
 export const HUMAN_LONGWAVE_EMISSIVITY = 0.97;
@@ -176,9 +183,10 @@ export const METRIC_METADATA: Record<MetricId, MetricMetadata> = {
     shortName: 'Heat Index',
     group: 'comfort',
     unit: '°C',
-    domain: [-20, 48],
-    ticks: [0, 15, 27, 32, 38, 44],
-    description: 'NOAA Rothfusz humidity-adjusted shaded apparent heat (Steadman blend below 26.7 °C).',
+    domain: [-20, 56],
+    ticks: [0, 15, 27, 33, 42, 52],
+    description:
+      'How hot it feels in the shade from heat and humidity (NOAA Rothfusz), in PAGASA levels.',
   },
   apparent_temp: {
     id: 'apparent_temp',
@@ -233,6 +241,85 @@ export const METRIC_METADATA: Record<MetricId, MetricMetadata> = {
     description: 'Atmospheric moisture comfort indicator (< 16 °C crisp, 21–24 °C oppressive, > 24 °C severe mugginess).',
   },
 };
+
+/**
+ * PAGASA heat index levels: Caution 27–32, Extreme Caution 33–41, Danger 42–51,
+ * Extreme Danger 52 °C and above.
+ */
+export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
+  {
+    id: 'normal',
+    minC: -Infinity,
+    maxC: 26.5,
+    rangeLabel: 'below 27',
+    label: 'Comfortable',
+    hex: '#86C79A',
+    rgb: [134, 199, 154],
+    guidance: 'Little heat risk for most people.',
+  },
+  {
+    id: 'caution',
+    minC: 26.5,
+    maxC: 32.5,
+    rangeLabel: '27–32',
+    label: 'Caution',
+    hex: '#FDE047',
+    rgb: [253, 224, 71],
+    guidance: 'Long activity outdoors can tire you out. Drink water often.',
+  },
+  {
+    id: 'extreme_caution',
+    minC: 32.5,
+    maxC: 41.5,
+    rangeLabel: '33–41',
+    label: 'Extreme Caution',
+    hex: '#F59E0B',
+    rgb: [245, 158, 11],
+    guidance: 'Heat cramps and heat exhaustion are possible. Rest in the shade.',
+  },
+  {
+    id: 'danger',
+    minC: 41.5,
+    maxC: 51.5,
+    rangeLabel: '42–51',
+    label: 'Danger',
+    hex: '#DC2626',
+    rgb: [220, 38, 38],
+    guidance: 'Heat cramps and heat exhaustion are likely. Staying active outdoors can lead to heat stroke.',
+  },
+  {
+    id: 'extreme_danger',
+    minC: 51.5,
+    maxC: Infinity,
+    rangeLabel: '52 and above',
+    label: 'Extreme Danger',
+    hex: '#7F1D1D',
+    rgb: [127, 29, 29],
+    guidance: 'Heat stroke is highly likely. Stay somewhere cool.',
+  },
+];
+
+/** PAGASA level for a heat index value; null when there is no value. */
+export function classifyHeatIndex(heatIndexC: number): HeatIndexLevel | null {
+  if (!Number.isFinite(heatIndexC)) return null;
+  return HEAT_INDEX_LEVELS.find((l) => heatIndexC >= l.minC && heatIndexC < l.maxC) ?? null;
+}
+
+export const SURFACE_HEAT_METADATA: ScalarMetadata = {
+  id: 'surface_heat',
+  name: 'Ground & Roof Heat (satellite)',
+  shortName: 'Surface heat',
+  group: 'urban',
+  unit: '°C',
+  domain: [26, 48],
+  ticks: [28, 32, 36, 40, 44],
+  description: 'How hot the ground and roofs were at mid-morning in the dry season, seen by satellite.',
+  disclaimer: 'Ground and roof temperature, not what you feel.',
+};
+
+export function scalarMetadata(id: ScalarId): ScalarMetadata {
+  return id === 'surface_heat' ? SURFACE_HEAT_METADATA : METRIC_METADATA[id];
+}
 
 export const METRIC_ORDER: readonly MetricId[] = [
   'utci',

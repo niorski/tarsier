@@ -1,5 +1,5 @@
 import { buildColormapLUT } from '../thermal/colormaps';
-import { METRIC_METADATA } from '../thermal/constants';
+import { scalarMetadata } from '../thermal/constants';
 import {
   latToMercatorY,
   mercatorYToLat,
@@ -10,6 +10,7 @@ import { RURAL_OPEN_MORPHOLOGY } from '../thermal/uhi';
 import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 import type {
   BasemapAdapter,
+  CityBoundaryCollection,
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
@@ -306,6 +307,14 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
       );
     }
     this.scheduleRender();
+  }
+
+  setFineOverlay(_input: ThermalGridOverlayInput | null): void {
+    // Contract stub: see docs/07-metro-manila-heatmap.md
+  }
+
+  setCityBoundaries(_geojson: CityBoundaryCollection | null, _theme: MapTheme): void {
+    // Contract stub: see docs/07-metro-manila-heatmap.md
   }
 
   setNaturalFeaturesVisible(_visible: boolean): void {
@@ -654,7 +663,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
       colorblindSafe,
       showUncertaintyHatch,
     } = input;
-    const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
+    const [minVal, maxVal] = scalarMetadata(metricId).domain;
     const span = Math.max(1e-6, maxVal - minVal);
     const lut = buildColormapLUT(metricId, colorMode, colorblindSafe);
     const imgData = octx.createImageData(rw, rh);

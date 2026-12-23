@@ -16,6 +16,7 @@ import type { BuildingFootprint, UrbanMorphologyCell } from '../thermal/types';
 import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 import type {
   BasemapAdapter,
+  CityBoundaryCollection,
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
@@ -489,6 +490,14 @@ export class MapLibreAdapter implements BasemapAdapter {
       this.latestGlobalOverlay = globalBackdrop;
     }
     this.scalarLayer.setOverlay(input, globalBackdrop);
+  }
+
+  setFineOverlay(_input: ThermalGridOverlayInput | null): void {
+    // Contract stub: see docs/07-metro-manila-heatmap.md
+  }
+
+  setCityBoundaries(_geojson: CityBoundaryCollection | null, _theme: MapTheme): void {
+    // Contract stub: see docs/07-metro-manila-heatmap.md
   }
 
   setNaturalFeaturesVisible(visible: boolean): void {

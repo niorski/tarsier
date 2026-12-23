@@ -1,0 +1,146 @@
+import type { CityBoundaryCollection } from '../map/BasemapAdapter';
+import type { FineGridSpec, FineLandGrid, SurfaceHeatGrid } from '../thermal/fineTypes';
+
+/** Describes the files in public/data/metro-manila/, written by pipeline/. */
+export interface MetroManilaManifest extends FineGridSpec {
+  version: 1;
+  land: {
+    /** Gzipped bytes: five uint8 planes in LAND_PLANES order, each width × height */
+    file: string;
+    sources: string[];
+  };
+  surfaceHeat: {
+    /** Gzipped bytes: one uint8 plane; 0 = no data, else °C = offsetC + (value - 1) * scaleC */
+    file: string;
+    offsetC: number;
+    scaleC: number;
+    sceneCount: number;
+    firstYear: number;
+    lastYear: number;
+    /** Local time of the satellite pass, e.g. "10:17" */
+    localTime: string;
+    sources: string[];
+  };
+  cities: { file: string; sources: string[] };
+}
+
+export type SurfaceHeatInfo = Pick<
+  MetroManilaManifest['surfaceHeat'],
+  'sceneCount' | 'firstYear' | 'lastYear' | 'localTime'
+>;
+
+export const LAND_PLANES = ['building', 'impervious', 'vegetation', 'water', 'heightM'] as const;
+
+export interface MetroManilaData {
+  manifest: MetroManilaManifest;
+  land: FineLandGrid;
+  surfaceHeat: SurfaceHeatGrid;
+  cities: CityBoundaryCollection;
+}
+
+/** Outer edge of the area the neighbourhood data covers; the manifest must stay inside it. */
+export const METRO_MANILA_BOUNDS: [number, number, number, number] = [120.88, 14.33, 121.16, 14.8];
+
+export function touchesMetroManila(west: number, south: number, east: number, north: number): boolean {
+  const [w, s, e, n] = METRO_MANILA_BOUNDS;
+  return west < e && east > w && south < n && north > s;
+}
+
+export function decodeLand(manifest: MetroManilaManifest, bytes: Uint8Array): FineLandGrid {
+  const { bounds, width, height } = manifest;
+  const n = width * height;
+  if (bytes.length !== n * LAND_PLANES.length) {
+    throw new Error(`Land grid has ${bytes.length} bytes, expected ${n * LAND_PLANES.length}`);
+  }
+  const plane = (i: number) => bytes.slice(i * n, (i + 1) * n);
+  return {
+    bounds,
+    width,
+    height,
+    building: plane(0),
+    impervious: plane(1),
+    vegetation: plane(2),
+    water: plane(3),
+    heightM: plane(4),
+  };
+}
+
+export function decodeSurfaceHeat(manifest: MetroManilaManifest, bytes: Uint8Array): SurfaceHeatGrid {
+  const { bounds, width, height } = manifest;
+  const { offsetC, scaleC } = manifest.surfaceHeat;
+  if (bytes.length !== width * height) {
+    throw new Error(`Surface heat grid has ${bytes.length} bytes, expected ${width * height}`);
+  }
+  const valuesC = new Float32Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) {
+    valuesC[i] = bytes[i] === 0 ? NaN : offsetC + (bytes[i]! - 1) * scaleC;
+  }
+  return { bounds, width, height, valuesC };
+}
+
+function inRing(ring: number[][], lng: number, lat: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i] as [number, number];
+    const [xj, yj] = ring[j] as [number, number];
+    if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export function findCityName(
+  cities: CityBoundaryCollection,
+  lng: number,
+  lat: number
+): string | null {
+  for (const f of cities.features) {
+    const polygons = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const [outer, ...holes] of polygons) {
+      if (outer && inRing(outer, lng, lat) && !holes.some((h) => inRing(h, lng, lat))) {
+        return f.properties.name;
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchOk(url: string): Promise<Response> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res;
+}
+
+/** Files are named .binz so servers do not add their own gzip handling. */
+async function fetchGzipped(url: string): Promise<Uint8Array> {
+  const res = await fetchOk(url);
+  const raw = new Uint8Array(await res.arrayBuffer());
+  if (raw[0] !== 0x1f || raw[1] !== 0x8b) return raw; // already decompressed on the way
+  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+let pending: Promise<MetroManilaData> | null = null;
+
+/** Loads the neighbourhood data once; a failed load can be retried by calling again. */
+export function loadMetroManila(
+  baseUrl = `${import.meta.env.BASE_URL}data/metro-manila/`
+): Promise<MetroManilaData> {
+  pending ??= (async () => {
+    const manifest = (await (await fetchOk(`${baseUrl}manifest.json`)).json()) as MetroManilaManifest;
+    const [land, heat, cities] = await Promise.all([
+      fetchGzipped(baseUrl + manifest.land.file),
+      fetchGzipped(baseUrl + manifest.surfaceHeat.file),
+      fetchOk(baseUrl + manifest.cities.file).then((r) => r.json() as Promise<CityBoundaryCollection>),
+    ]);
+    return {
+      manifest,
+      land: decodeLand(manifest, land),
+      surfaceHeat: decodeSurfaceHeat(manifest, heat),
+      cities,
+    };
+  })().catch((err: unknown) => {
+    pending = null;
+    throw err;
+  });
+  return pending;
+}

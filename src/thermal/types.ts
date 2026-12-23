@@ -9,6 +9,9 @@ export type MetricId =
   | 'wbgt'
   | 'dew_point';
 
+/** Everything the map can paint: forecast metrics plus the satellite surface-heat layer. */
+export type ScalarId = MetricId | 'surface_heat';
+
 export type TemperatureUnit = 'C' | 'F';
 export type WindUnit = 'ms' | 'kmh' | 'mph';
 export type ColorRenderMode = 'continuous' | 'categorical';
@@ -175,4 +178,19 @@ export interface MetricMetadata {
   description: string;
   isDelta?: boolean;
   disclaimer?: string;
+}
+
+export type ScalarMetadata = Omit<MetricMetadata, 'id'> & { id: ScalarId };
+
+/** PAGASA heat index level. Edges sit at .5 so the level always matches the rounded number shown. */
+export interface HeatIndexLevel {
+  id: 'normal' | 'caution' | 'extreme_caution' | 'danger' | 'extreme_danger';
+  minC: number;
+  maxC: number;
+  /** Whole-degree range as PAGASA publishes it */
+  rangeLabel: string;
+  label: string;
+  hex: string;
+  rgb: readonly [number, number, number];
+  guidance: string;
 }

@@ -5,7 +5,7 @@ import type {
   Map as MapLibreMap,
 } from 'maplibre-gl';
 import { buildColormapLUT } from '../thermal/colormaps';
-import { METRIC_METADATA } from '../thermal/constants';
+import { scalarMetadata } from '../thermal/constants';
 import { latToMercatorY } from '../thermal/interpolate';
 import type { ThermalGridOverlayInput } from './BasemapAdapter';
 
@@ -228,7 +228,7 @@ function packUpsampledGridToRGBA8(input: ThermalGridOverlayInput): {
   rgba: Uint8Array;
 } {
   const { width: sw, height: sh, values, missProbabilityPct, flagged, metricId } = input;
-  const [minVal, maxVal] = METRIC_METADATA[metricId].domain;
+  const [minVal, maxVal] = scalarMetadata(metricId).domain;
   const span = Math.max(1e-6, maxVal - minVal);
 
   const dw = 64;
