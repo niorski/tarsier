@@ -1,5 +1,12 @@
-const CACHE_NAME = 'tarsier-shell-v3';
-const APP_SHELL = ['./', './index.html', './tarsier-icon.svg', './manifest.webmanifest'];
+const CACHE_NAME = 'tarsier-shell-v4';
+const APP_SHELL = [
+  './',
+  './index.html',
+  './tarsier-icon.svg',
+  './tarsier-icon-maskable.svg',
+  './tarsier-favicon.svg',
+  './manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
