@@ -75,7 +75,9 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   ).toBeLessThanOrEqual(0.1);
 
   // Verify natural features legend & toggle
+  await page.click('#hc-legend-more-toggle');
   await expect(page.locator('#hc-natural-legend')).toBeVisible();
+  await page.click('#hc-options-btn');
   const natureToggle = page.locator('#hc-nature-toggle');
   await expect(natureToggle).toBeVisible();
   await expect(natureToggle).toBeChecked();
@@ -90,10 +92,16 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   await expect(page.locator('#hc-about-modal')).toContainText('Open-Meteo');
   await expect(page.locator('#hc-about-modal')).not.toContainText('CMIP6');
   await expect(page.locator('#hc-about-modal')).toContainText('UTCI');
+  await expect(page.locator('#hc-about-modal')).toContainText('PAGASA');
+  await expect(page.locator('#hc-about-modal')).toContainText('not a PAGASA product');
+  for (const source of ['OpenStreetMap', 'ESA WorldCover', 'Landsat 8', 'PSGC']) {
+    await expect(page.locator('#hc-about-modal')).toContainText(source);
+  }
   await page.keyboard.press('Escape');
   await expect(page.locator('#hc-about-modal')).toHaveCount(0);
 
   // Reopen & close via button
+  await page.click('#hc-options-btn');
   await page.click('#hc-about-btn');
   await expect(page.locator('#hc-about-modal')).toBeVisible();
   await page.click('#hc-close-about-btn');

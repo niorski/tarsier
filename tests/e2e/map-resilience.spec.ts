@@ -115,7 +115,7 @@ test.describe('Tarsier basemap failover & zero-WebGL resilience', () => {
 
       await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
       await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 10_000 });
-      await expect(page.locator('#hc-inspector-card')).toContainText('Going Out');
+      await expect(page.locator('#hc-card-level')).toBeVisible();
     }
 
     // Verify canvas actually painted colorful non-solid thermal/basemap pixels

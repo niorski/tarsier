@@ -64,6 +64,58 @@ export function formatLocalTimeFromLng(utcMs: number, lng: number): {
   };
 }
 
+/** Size of a temperature difference with no sign, e.g. "1.2°C" (converted for °F). */
+export function formatDeltaSize(deltaC: number, unit: TemperatureUnit, decimals = 1): string {
+  if (!Number.isFinite(deltaC)) return '—';
+  return `${Math.abs(convertDeltaTempFromC(deltaC, unit)).toFixed(decimals)}°${unit}`;
+}
+
+/**
+ * Plain-words time for the slider: "Today, 2 PM", "Tomorrow, 9 AM", "Wed, 6 PM". Uses the same
+ * longitude-based local time as `formatLocalTimeFromLng`. `nowUtcMs` decides what "today" is.
+ */
+export function formatFriendlyTime(utcMs: number, lng: number, nowUtcMs: number): string {
+  const offsetMs = Math.round(lng / 15) * 3_600_000;
+  const local = new Date(utcMs + offsetMs);
+  const today = new Date(nowUtcMs + offsetMs);
+  const dayStart = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const dayDiff = Math.round((dayStart(local) - dayStart(today)) / 86_400_000);
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day =
+    dayDiff === 0
+      ? 'Today'
+      : dayDiff === 1
+      ? 'Tomorrow'
+      : dayDiff > 1 && dayDiff < 7
+      ? (days[local.getUTCDay()] ?? '')
+      : `${days[local.getUTCDay()] ?? ''} ${months[local.getUTCMonth()] ?? ''} ${local.getUTCDate()}`;
+  const h24 = local.getUTCHours();
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const minutes = local.getUTCMinutes();
+  const clock = `${h12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''} ${h24 < 12 ? 'AM' : 'PM'}`;
+  return `${day}, ${clock}`;
+}
+
+/**
+ * Whole-degree range of a PAGASA heat index level in the chosen unit, e.g. "33–41°C",
+ * "91–106°F", "below 27°C", "52°C and above". Bounds are the published whole degrees (°C).
+ */
+export function formatHeatLevelRange(
+  level: { minC: number; maxC: number },
+  unit: TemperatureUnit,
+  /** Short form for tight spaces: "52°C+" instead of "52°C and above" */
+  compact = false
+): string {
+  const conv = (c: number) => Math.round(convertTempFromC(c, unit));
+  const lo = Number.isFinite(level.minC) ? Math.ceil(level.minC) : null;
+  const hi = Number.isFinite(level.maxC) ? Math.floor(level.maxC) : null;
+  if (lo === null && hi !== null) return `below ${conv(hi + 1)}°${unit}`;
+  if (lo !== null && hi === null) return compact ? `${conv(lo)}°${unit}+` : `${conv(lo)}°${unit} and above`;
+  if (lo !== null && hi !== null) return `${conv(lo)}–${conv(hi)}°${unit}`;
+  return '';
+}
+
 export function formatLeadOffset(leadHours: number): string {
   if (leadHours < 1) return 'Now';
   if (leadHours < 48) return `+${Math.round(leadHours)}h`;
