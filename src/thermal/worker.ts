@@ -1,3 +1,4 @@
+import { createFineSolver, type FineSolver } from './fine';
 import { computeAuxiliaryIndices } from './indices';
 import { rhAtConstantVaporPressure } from './psychrometrics';
 import { computeSolarMRT } from './mrt';
@@ -13,6 +14,7 @@ import { computeUTCI, isOutsideUtciDomain } from './utci';
 import type {
   EnsembleSpreadGridPayload,
   ThermalComputeRequest,
+  ThermalWorkerRequest,
   ThermalWorkerResponse,
 } from './workerTypes';
 
@@ -227,37 +229,85 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
   };
 }
 
+export type WorkerPost = (msg: ThermalWorkerResponse, transfer?: Transferable[]) => void;
+
+/**
+ * Message handler of the thermal worker, separated from the worker global so tests can call it.
+ * Keeps the fine (neighbourhood) land solver between messages. Messages with an unknown or
+ * missing `type` are ignored.
+ */
+export function createThermalMessageHandler(post: WorkerPost): (data: unknown) => void {
+  let fineSolver: FineSolver | null = null;
+  let landError: string | null = null;
+
+  return (data: unknown) => {
+    const req = data as ThermalWorkerRequest | null | undefined;
+    if (!req || typeof req !== 'object') return;
+
+    if (req.type === 'compute') {
+      try {
+        const result = runThermalGridComputation(req);
+        const transferables: Transferable[] = [
+          result.timestampsUtcMs.buffer,
+          result.missProbabilityPct.buffer,
+          result.utciFlagged.buffer,
+          result.sigmaC.buffer,
+          result.hourlyMeanMissPct.buffer,
+          result.hourlyMeanSigmaC.buffer,
+          ...Object.values(result.metrics).map((arr) => arr.buffer),
+        ];
+        post({ type: 'computed', result }, transferables);
+      } catch (err) {
+        post({
+          type: 'error',
+          jobId: req.jobId,
+          message: err instanceof Error ? err.message : 'Thermal worker computation failed',
+        });
+      }
+      return;
+    }
+
+    if (req.type === 'fine-land') {
+      try {
+        fineSolver = createFineSolver(req.land);
+        landError = null;
+      } catch (err) {
+        fineSolver = null;
+        landError = err instanceof Error ? err.message : 'Fine land grid could not be used';
+      }
+      return;
+    }
+
+    if (req.type === 'fine-frame') {
+      try {
+        if (!fineSolver) {
+          throw new Error(landError ?? 'Fine frame requested before the land grid arrived');
+        }
+        const frame = fineSolver.computeFrame(req);
+        const transferables: Transferable[] = [frame.values.buffer];
+        if (frame.flagged) transferables.push(frame.flagged.buffer);
+        post({ type: 'fine-computed', frame }, transferables);
+      } catch (err) {
+        post({
+          type: 'error',
+          jobId: req.jobId,
+          message: err instanceof Error ? err.message : 'Fine frame computation failed',
+        });
+      }
+    }
+  };
+}
+
 // Web Worker message listener (only active when running inside a DedicatedWorkerGlobalScope)
 const workerSelf =
   typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: unknown }).postMessage === 'function'
     ? (self as unknown as {
-        onmessage: ((ev: MessageEvent<ThermalComputeRequest>) => void) | null;
-        postMessage: (msg: ThermalWorkerResponse, transfer?: Transferable[]) => void;
+        onmessage: ((ev: MessageEvent<ThermalWorkerRequest>) => void) | null;
+        postMessage: WorkerPost;
       })
     : null;
 
 if (workerSelf && typeof window === 'undefined') {
-  workerSelf.onmessage = (event: MessageEvent<ThermalComputeRequest>) => {
-    const req = event.data;
-    if (!req || req.type !== 'compute') return;
-    try {
-      const result = runThermalGridComputation(req);
-      const transferables: Transferable[] = [
-        result.timestampsUtcMs.buffer,
-        result.missProbabilityPct.buffer,
-        result.utciFlagged.buffer,
-        result.sigmaC.buffer,
-        result.hourlyMeanMissPct.buffer,
-        result.hourlyMeanSigmaC.buffer,
-        ...Object.values(result.metrics).map((arr) => arr.buffer),
-      ];
-      workerSelf.postMessage({ type: 'computed', result }, transferables);
-    } catch (err) {
-      workerSelf.postMessage({
-        type: 'error',
-        jobId: req.jobId,
-        message: err instanceof Error ? err.message : 'Thermal worker computation failed',
-      });
-    }
-  };
+  const handle = createThermalMessageHandler((msg, transfer) => workerSelf.postMessage(msg, transfer));
+  workerSelf.onmessage = (event: MessageEvent<ThermalWorkerRequest>) => handle(event.data);
 }
