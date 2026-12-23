@@ -1,0 +1,36 @@
+{
+ "version": 1,
+ "bounds": [
+  120.9,
+  14.34,
+  121.140373,
+  14.790024
+ ],
+ "width": 259,
+ "height": 501,
+ "land": {
+  "file": "land.binz",
+  "sources": [
+   "OpenStreetMap contributors (ODbL) via OpenFreeMap vector tiles, z14: building footprints, heights, roads, water",
+   "ESA WorldCover 10 m 2021 v200 (CC BY 4.0): built-up, vegetation and water cover"
+  ]
+ },
+ "surfaceHeat": {
+  "file": "surface-heat.binz",
+  "offsetC": 27.8,
+  "scaleC": 0.109,
+  "sceneCount": 11,
+  "firstYear": 2013,
+  "lastYear": 2021,
+  "localTime": "10:16",
+  "sources": [
+   "USGS Landsat 8 Collection 1 Level-1 band 10 (public domain), path 116 row 050, March-May, via Google Cloud public data"
+  ]
+ },
+ "cities": {
+  "file": "cities.geojson",
+  "sources": [
+   "faeldon/philippines-json-maps (MIT) from OCHA COD-AB, NAMRIA and PSA (CC BY-IGO), PSGC 2026-3q"
+  ]
+ }
+}
