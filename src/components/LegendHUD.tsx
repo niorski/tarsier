@@ -14,10 +14,8 @@ export const LegendHUD: React.FC = () => {
   const exposureMode = useMapStore((s) => s.exposureMode);
   const hoverReadout = useMapStore((s) => s.hoverReadout);
   const viewportZoom = useMapStore((s) => s.viewportZoom);
-  const horizon = useMapStore((s) => s.horizon);
   const weatherDataStatus = useMapStore((s) => s.weatherDataStatus);
   const weatherFetchedAtMs = useMapStore((s) => s.weatherFetchedAtMs);
-  const usedCmip6 = useMapStore((s) => s.usedCmip6);
   const setAboutOpen = useMapStore((s) => s.setAboutOpen);
 
   const [stressKeyOpen, setStressKeyOpen] = useState(false);
@@ -50,11 +48,7 @@ export const LegendHUD: React.FC = () => {
       ? `Showing an earlier forecast${fetchedClock ? ` fetched at ${fetchedClock}` : ''}: Open-Meteo could not be reached.`
       : null;
 
-  const sourceLine = horizon === '2035' || horizon === '2050'
-    ? usedCmip6
-      ? 'CMIP6 HighResMIP (EC-Earth3P • MRI)'
-      : 'IPCC AR6 + Open-Meteo Baseline'
-    : 'ECMWF IFS ~9 km via Open-Meteo';
+  const sourceLine = 'ECMWF IFS ~9 km via Open-Meteo';
 
   const [mobileOpen, setMobileOpen] = useState(false);
 

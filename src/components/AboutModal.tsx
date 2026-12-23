@@ -154,7 +154,7 @@ export const AboutModal: React.FC = () => {
               built from forecast spread and lead time; it has not been checked against weather-station
               observations, so treat it as a guide, not a precise probability.
             </p>
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
+            <div className="grid grid-cols-2 gap-2 pt-1 text-center text-[11px]">
               <div className="rounded-lg bg-emerald-500/12 px-2 py-1.5">
                 <div className="font-bold text-emerald-800 dark:text-emerald-300">Next 48 Hours</div>
                 <div className="opacity-75">Most reliable for daily plans</div>
@@ -162,10 +162,6 @@ export const AboutModal: React.FC = () => {
               <div className="rounded-lg bg-amber-500/14 px-2 py-1.5">
                 <div className="font-bold text-amber-800 dark:text-amber-300">7–14 Days</div>
                 <div className="opacity-75">Checked with 51 weather runs</div>
-              </div>
-              <div className="rounded-lg bg-rose-500/14 px-2 py-1.5">
-                <div className="font-bold text-rose-800 dark:text-rose-300">2035 &amp; 2050</div>
-                <div className="opacity-75">Long-term climate trends only</div>
               </div>
             </div>
           </section>
@@ -226,26 +222,6 @@ export const AboutModal: React.FC = () => {
                 <p className="mt-0.5 opacity-80">
                   Compares 51 slightly different runs of the same ECMWF model as the main forecast to
                   measure how much they agree over the next 2 weeks.
-                </p>
-              </li>
-
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>2035 &amp; 2050 Climate Outlooks</span>
-                  <a
-                    href="https://open-meteo.com/en/docs/climate-api"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-orange-700 hover:underline dark:text-orange-300"
-                  >
-                    CMIP6 HighResMIP / IPCC AR6 <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-                <p className="mt-0.5 opacity-80">
-                  Uses multi-model future projections from <strong>EC-Earth3P-HR</strong> and{' '}
-                  <strong>MRI-AGCM3-2-S</strong> compared against a 2018–2022 baseline, scaled for{' '}
-                  <strong>SSP2-4.5</strong> (moderate emissions) and <strong>SSP5-8.5</strong> (high
-                  emissions) following IPCC AR6 WG1.
                 </p>
               </li>
 

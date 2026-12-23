@@ -382,7 +382,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onCaptureSnapshot, onSelectLocat
           </button>
         </div>
 
-        {/* Relocation Compare Drawer Button */}
+        {/* Compare Drawer Button */}
         <button
           id="hc-compare-btn"
           type="button"
@@ -390,7 +390,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onCaptureSnapshot, onSelectLocat
           className={`hc-panel relative flex h-11 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
             isCompareOpen ? 'ring-2 ring-sky-600/75' : 'hover:opacity-90'
           }`}
-          title="Compare Saved Locations for Relocation"
+          title="Compare saved places"
         >
           <GitCompare className="h-4 w-4 text-sky-600 dark:text-sky-400" />
           <span className="hidden lg:inline">Compare</span>

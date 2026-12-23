@@ -59,8 +59,6 @@ export function forecastDaysForHorizon(horizon: ProjectionHorizon): number {
     case '14d':
       return 14;
     case '48h':
-    case '2035':
-    case '2050':
     default:
       return 2;
   }
@@ -68,7 +66,7 @@ export function forecastDaysForHorizon(horizon: ProjectionHorizon): number {
 
 /**
  * Fixed global thermal backdrop covering [-180, 180] longitude and [-70°, 72°] latitude
- * spaced uniformly in Web Mercator Y (<= 48 coords for 48h/2035/2050, <= 30 for 7d, <= 25 for 14d).
+ * spaced uniformly in Web Mercator Y (<= 48 coords for 48h, <= 30 for 7d, <= 25 for 14d).
  */
 export function buildGlobalBackdropGrid(horizon: ProjectionHorizon = '48h'): SnappedGridSpec {
   const width = horizon === '14d' ? 5 : horizon === '7d' ? 6 : 8;
@@ -276,7 +274,7 @@ export function isViewportInsideGridCore(
 
 /**
  * Builds a lightweight 3x3 (9-point) uniform Mercator Y subgrid for querying
- * Open-Meteo's 51-member ECMWF ensemble spread or CMIP6 HighResMIP climate deltas.
+ * Open-Meteo's 51-member ECMWF ensemble spread.
  */
 export function buildEnsembleSubgrid(mainGrid: SnappedGridSpec): SnappedGridSpec {
   const width = 3;

@@ -61,16 +61,13 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
     await expect(page.locator('#hc-hover-tooltip')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('#hc-legend-needle')).toBeVisible({ timeout: 5000 });
 
-    // Click map -> InspectorCard opens with all 3 tabs
+    // Click map -> InspectorCard opens with both tabs
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
     await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('#hc-inspector-card')).toContainText('Going Out');
 
     await page.click('#hc-tab-uhi');
     await expect(page.locator('#hc-inspector-card')).toContainText('Local Climate Zone');
-
-    await page.click('#hc-tab-livability');
-    await expect(page.locator('#hc-inspector-card')).toContainText('Thermal Livability Score');
 
     // Pin first location to Compare
     await page.click('#hc-pin-compare-btn');
@@ -83,7 +80,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
     await page.click('#hc-close-compare-btn');
   }
 
-  // Test horizon progression & uncertainty % increase (48h -> 14d -> 2050)
+  // Test horizon progression & uncertainty % increase (48h -> 14d)
   const badge48 = await page.locator('#hc-uncertainty-badge').innerText();
   const pct48 = Number(badge48.match(/(\d+)%/)?.[1] ?? 0);
 
@@ -96,11 +93,8 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   const pct14 = Number(badge14.match(/(\d+)%/)?.[1] ?? 0);
   expect(pct14).toBeGreaterThan(pct48);
 
-  await page.click('#hc-horizon-2050');
-  await page.waitForTimeout(600);
-  const badge2050 = await page.locator('#hc-uncertainty-badge').innerText();
-  const pct2050 = Number(badge2050.match(/(\d+)%/)?.[1] ?? 0);
-  expect(pct2050).toBeGreaterThanOrEqual(45);
+  // Climate horizons and the relocation score are no longer offered
+  await expect(page.locator('#hc-horizon-2035, #hc-horizon-2050, #hc-tab-livability')).toHaveCount(0);
 
   // Toggle 3D mode & Dark basemap style
   await page.click('#hc-3d-btn');

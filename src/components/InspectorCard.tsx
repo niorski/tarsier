@@ -3,7 +3,6 @@ import {
   Activity,
   Building2,
   GitCompare,
-  Home,
   MapPin,
   Sun,
   Trees,
@@ -126,7 +125,6 @@ export const InspectorCard: React.FC = () => {
   const exposureMode = useMapStore((s) => s.exposureMode);
   const setExposureMode = useMapStore((s) => s.setExposureMode);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
-  const horizon = useMapStore((s) => s.horizon);
 
   if (!inspected) return null;
 
@@ -225,7 +223,7 @@ export const InspectorCard: React.FC = () => {
           </div>
 
           {/* Tabs */}
-          <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-xl bg-black/5 p-0.5 text-[11px] font-semibold dark:bg-white/5">
+          <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-xl bg-black/5 p-0.5 text-[11px] font-semibold dark:bg-white/5">
             <button
               id="hc-tab-going-out"
               type="button"
@@ -251,19 +249,6 @@ export const InspectorCard: React.FC = () => {
             >
               <Building2 className="h-3 w-3" />
               <span>Heat Island</span>
-            </button>
-            <button
-              id="hc-tab-livability"
-              type="button"
-              onClick={() => setInspectorTab('livability')}
-              className={`flex items-center justify-center gap-1 rounded-lg py-1.5 transition ${
-                inspectorTab === 'livability'
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
-                  : 'opacity-65 hover:opacity-100'
-              }`}
-            >
-              <Home className="h-3 w-3" />
-              <span>Move / Live</span>
             </button>
           </div>
         </div>
@@ -449,91 +434,6 @@ export const InspectorCard: React.FC = () => {
                   </span>
                 </div>
               </div>
-            </>
-          )}
-
-          {inspectorTab === 'livability' && (
-            <>
-              <div className="hc-subtle-box flex items-center justify-between gap-3 rounded-xl p-3">
-                <div>
-                  <div className="text-[10px] font-semibold tracking-wider uppercase opacity-60">
-                    Thermal Livability Score
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold">{inspected.livability.verdict}</div>
-                  <p className="mt-1 text-[11px] leading-snug opacity-75">
-                    {inspected.livability.summary}
-                  </p>
-                </div>
-                <div className="font-mono-num flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-xl font-bold text-white dark:bg-slate-100 dark:text-slate-900">
-                  {inspected.livability.score}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <div className="hc-subtle-box rounded-lg p-2">
-                  <div className="text-[10px] opacity-65">Comfort Hours</div>
-                  <div className="font-mono-num font-bold">
-                    {inspected.livability.comfortHoursPct}% of window
-                  </div>
-                </div>
-                <div className="hc-subtle-box rounded-lg p-2">
-                  <div className="text-[10px] opacity-65">Overnight Recovery</div>
-                  <div className="font-mono-num font-bold">
-                    {formatTemp(inspected.livability.nightRecoveryMeanC, tempUnit, 1)}
-                  </div>
-                </div>
-                <div className="hc-subtle-box rounded-lg p-2">
-                  <div className="text-[10px] opacity-65">Humid Heat Burden</div>
-                  <div className="font-mono-num font-bold">
-                    {inspected.livability.humidBurdenPct}% muggy hrs
-                  </div>
-                </div>
-                <div className="hc-subtle-box rounded-lg p-2">
-                  <div className="text-[10px] opacity-65">Urban Heat Penalty</div>
-                  <div className="font-mono-num font-bold">
-                    −{inspected.livability.uhiPenaltyPts} pts
-                  </div>
-                </div>
-              </div>
-
-              {/* 2035 & 2050 Trajectory */}
-              <div className="hc-subtle-box space-y-1.5 rounded-xl p-2.5 text-[11px]">
-                <div className="flex items-center justify-between font-bold">
-                  <span>Relocation Climate Horizon</span>
-                  <span className="text-[10px] font-medium opacity-65">
-                    {horizon === '2035' || horizon === '2050' ? 'Active Map' : 'Projected'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="opacity-75">2035 Mean UTCI Est.</span>
-                  <span className="font-mono-num font-semibold">
-                    {formatTemp(inspected.livability.projected2035UtciMeanC, tempUnit, 1)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="opacity-75">2050 Mean UTCI Est.</span>
-                  <span className="font-mono-num font-semibold">
-                    {formatTemp(inspected.livability.projected2050UtciMeanC, tempUnit, 1)}
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-black/8 pt-1.5 dark:border-white/10">
-                  <span className="opacity-75">2050 Strong-Heat Days/yr</span>
-                  <span className="font-mono-num font-semibold">
-                    ~{inspected.livability.extremeHeatDays2050Est}d (
-                    {inspected.livability.extremeHeatDays2050Range[0]}–
-                    {inspected.livability.extremeHeatDays2050Range[1]}d)
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={pinInspectedToCompare}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-              >
-                <GitCompare className="h-3.5 w-3.5" />
-                Add to Location Comparison
-              </button>
             </>
           )}
         </div>

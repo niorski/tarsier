@@ -2,15 +2,13 @@ import React, { useState } from 'react';
 import { AlertTriangle, HelpCircle, Moon, Pause, Play, Sun } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { getSolarPosition } from '../thermal/solar';
-import type { ClimateScenario, ProjectionHorizon } from '../thermal/types';
+import type { ProjectionHorizon } from '../thermal/types';
 import { formatLeadOffset, formatLocalTimeFromLng } from '../utils/format';
 
 const HORIZON_OPTIONS: ReadonlyArray<{ id: ProjectionHorizon; label: string; sub: string }> = [
   { id: '48h', label: '48h', sub: 'Live Hourly' },
   { id: '7d', label: '7d', sub: 'Extended' },
   { id: '14d', label: '14d', sub: 'Long Range' },
-  { id: '2035', label: '2035', sub: 'Climate' },
-  { id: '2050', label: '2050', sub: 'Climate' },
 ];
 
 function missBadgeClass(pct: number): string {
@@ -29,8 +27,6 @@ function missBadgeClass(pct: number): string {
 export const TimeScrubber: React.FC = () => {
   const horizon = useMapStore((s) => s.horizon);
   const setHorizon = useMapStore((s) => s.setHorizon);
-  const climateScenario = useMapStore((s) => s.climateScenario);
-  const setClimateScenario = useMapStore((s) => s.setClimateScenario);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const hoursCount = useMapStore((s) => s.hoursCount);
   const setHourIndex = useMapStore((s) => s.setHourIndex);
@@ -42,7 +38,6 @@ export const TimeScrubber: React.FC = () => {
   const viewportMeanMissPct = useMapStore((s) => s.viewportMeanMissPct);
   const viewportMeanSigmaC = useMapStore((s) => s.viewportMeanSigmaC);
   const usedEnsemble = useMapStore((s) => s.usedEnsemble);
-  const usedCmip6 = useMapStore((s) => s.usedCmip6);
   const isFetchingWeather = useMapStore((s) => s.isFetchingWeather);
   const isComputingWorker = useMapStore((s) => s.isComputingWorker);
 
@@ -52,7 +47,6 @@ export const TimeScrubber: React.FC = () => {
   const leadHours = Math.max(0, (activeUtcMs - referenceNowUtcMs) / 3_600_000);
   const timeFormatted = formatLocalTimeFromLng(activeUtcMs, viewportCenter[0]);
   const solar = getSolarPosition(viewportCenter[1], viewportCenter[0], activeUtcMs);
-  const isClimate = horizon === '2035' || horizon === '2050';
 
   return (
     <section
@@ -80,25 +74,6 @@ export const TimeScrubber: React.FC = () => {
               </button>
             ))}
           </div>
-
-          {isClimate && (
-            <div className="flex items-center gap-1 rounded-lg bg-black/5 p-0.5 text-[10px] font-semibold dark:bg-white/5">
-              {(['ssp245', 'ssp585'] as ClimateScenario[]).map((sc) => (
-                <button
-                  key={sc}
-                  type="button"
-                  onClick={() => setClimateScenario(sc)}
-                  className={`rounded px-1.5 py-0.5 transition ${
-                    climateScenario === sc
-                      ? 'bg-orange-600 text-white'
-                      : 'opacity-65 hover:opacity-100'
-                  }`}
-                >
-                  {sc === 'ssp245' ? 'SSP2-4.5' : 'SSP5-8.5'}
-                </button>
-              ))}
-            </div>
-          )}
 
           {/* Projection Error Probability Badge */}
           <button
@@ -138,19 +113,13 @@ export const TimeScrubber: React.FC = () => {
               <div className="flex justify-between">
                 <span className="opacity-70">Horizon Source:</span>
                 <span className="font-semibold">
-                  {isClimate
-                    ? usedCmip6
-                      ? `CMIP6 HighResMIP ${horizon} (${climateScenario.toUpperCase()})`
-                      : `IPCC AR6 ${horizon} (${climateScenario.toUpperCase()})`
-                    : usedEnsemble
-                    ? '51-Member ECMWF Ensemble'
-                    : 'Skill-Decay + Cloud Model'}
+                  {usedEnsemble ? '51-Member ECMWF Ensemble' : 'Skill-Decay + Cloud Model'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="opacity-70">Lead Offset:</span>
                 <span className="font-mono-num font-semibold">
-                  {isClimate ? `${horizon} Outlook` : formatLeadOffset(leadHours)}
+                  {formatLeadOffset(leadHours)}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -160,7 +129,7 @@ export const TimeScrubber: React.FC = () => {
                     ? 'High confidence'
                     : viewportMeanMissPct < 45
                     ? 'Moderate — track trends'
-                    : 'Low — scenario guidance only'}
+                    : 'Low — trend guidance only'}
                 </span>
               </div>
             </div>
@@ -202,11 +171,11 @@ export const TimeScrubber: React.FC = () => {
                   <Moon className="h-3 w-3 shrink-0 text-sky-400" />
                 )}
                 <span className="truncate">
-                  {isClimate ? `${horizon} Diurnal Cycle • ${timeFormatted.localLabel}` : timeFormatted.localLabel}
+                  {timeFormatted.localLabel}
                 </span>
               </div>
               <div className="font-mono-num shrink-0 text-[10px] opacity-65">
-                {isFetchingWeather || isComputingWorker ? 'Syncing…' : isClimate ? climateScenario.toUpperCase() : formatLeadOffset(leadHours)}
+                {isFetchingWeather || isComputingWorker ? 'Syncing…' : formatLeadOffset(leadHours)}
               </div>
             </div>
           </div>

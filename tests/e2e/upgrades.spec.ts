@@ -88,7 +88,7 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   await page.click('#hc-about-btn');
   await expect(page.locator('#hc-about-modal')).toBeVisible();
   await expect(page.locator('#hc-about-modal')).toContainText('Open-Meteo');
-  await expect(page.locator('#hc-about-modal')).toContainText('CMIP6');
+  await expect(page.locator('#hc-about-modal')).not.toContainText('CMIP6');
   await expect(page.locator('#hc-about-modal')).toContainText('UTCI');
   await page.keyboard.press('Escape');
   await expect(page.locator('#hc-about-modal')).toHaveCount(0);

@@ -1,6 +1,6 @@
 # Tarsier — Human Thermal Atlas
 
-An interactive, keyless 3D web mapping application and installable PWA that visualizes how hot or cold it actually feels anywhere on Earth — combining **UTCI** and 8 complementary thermal layers, real-time **Urban Heat Island (UHI)** modeling from OpenFreeMap vector morphology, 3D buildings & terrain, explicit **projection error likelihood (`% likely off`)**, and actionable **Going-Out** & **Relocation Livability** tools.
+An interactive, keyless 3D web mapping application and installable PWA that visualizes how hot or cold it actually feels anywhere on Earth — combining **UTCI** and 8 complementary thermal layers, real-time **Urban Heat Island (UHI)** modeling from OpenFreeMap vector morphology, 3D buildings & terrain, explicit **projection error likelihood (`% likely off`)**, and actionable **Going-Out** tools.
 
 **Live App:** https://niorski.github.io/tarsier/
 
@@ -15,11 +15,11 @@ An interactive, keyless 3D web mapping application and installable PWA that visu
   - Samples real vector-tile `building`, `landuse`, `landcover`, `park`, and `water` geometry into an Oke / LCZ-informed canopy + radiant UHI model with wind and cloud damping.
   - 3D mode tilts the camera, renders 3D extruded buildings across all 4 styles (`Light`, `Detailed`, `Dark`, `Satellite`), supports keyless **AWS Terrarium 3D terrain**, syncs directional light to solar position, projects dynamic 3D shadows at high zoom, and raycasts 16-azimuth **Sky View Factor (SVF)** + building shade occlusion on clicked points.
 - **Projection Uncertainty (`% likely off`) & Multi-Horizon Forecasts**:
-  - Seamless switching across **48h**, **7d**, **14d** (31-member GFS Ensemble spread), and **2035 / 2050** (`SSP2-4.5` / `SSP5-8.5`) outlooks.
+  - Seamless switching across **48h**, **7d** and **14d** outlooks (51-member ECMWF ensemble spread).
   - Displays explicit probability that true UTCI deviates by `> ±2.0 °C`, interactive error breakdown popover, `p10–p90` confidence cone, and WebGL2 cartographic uncertainty hatching.
-- **Going-Out & Where-to-Move Decision Tools**:
+- **Going-Out Tools**:
   - Going-Out Advisor (best outdoor window, peak hazard window, Walk/Run/Commute ratings, sun-vs-shade cooling relief).
-  - 0–100 Thermal Livability Score, 2035/2050 extreme-heat trajectory, and side-by-side 2–3 location comparison (`A / B / C`).
+  - Side-by-side comparison of 2–3 places (`A / B / C`).
 
 ---
 

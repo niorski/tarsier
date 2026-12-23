@@ -1,10 +1,5 @@
 import { classifyUTCI, DEFAULT_UNCERTAINTY_TOLERANCE_C } from './constants';
-import { computeAuxiliaryIndices } from './indices';
-import { computeSolarMRT } from './mrt';
-import { getSolarPosition } from './solar';
-import { computeUTCI, isOutsideUtciDomain } from './utci';
 import type {
-  ClimateScenario,
   ConfidenceTier,
   EnsembleSpreadSample,
   UncertaintyResult,
@@ -63,14 +58,10 @@ export interface UncertaintyInput {
   zoom?: number;
   ensembleSpread?: EnsembleSpreadSample | null;
   toleranceC?: number;
-  isClimateProjection?: boolean;
-  climateYear?: 2035 | 2050;
-  climateScenario?: ClimateScenario;
-  cmip6SpreadC?: number | null;
 }
 
 /**
- * Quantifies honest forecast or climate projection uncertainty and computes:
+ * Quantifies forecast uncertainty and computes:
  * - missProbabilityPct: % likelihood actual UTCI differs by > toleranceC (default 2.0 °C)
  * - bandShiftProbabilityPct: % likelihood true UTCI shifts into another stress category
  * - p10C / p50C / p90C confidence interval
@@ -84,21 +75,11 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
   const uhiPenalty = input.uhiEnabled ? 0.35 : 0;
   const sigmaObsC = Math.sqrt(1.05 * 1.05 + zoomPenalty * zoomPenalty + uhiPenalty * uhiPenalty);
 
-  // 2. Atmospheric model / scenario uncertainty
+  // 2. Atmospheric model uncertainty
   let sigmaModelC = 0;
   let source: UncertaintySource = 'skill-decay';
 
-  if (input.isClimateProjection) {
-    source = 'climate-scenario';
-    const yearsAhead = input.climateYear === 2050 ? 24 : 9;
-    const scenarioSpread = input.climateScenario === 'ssp585' ? 0.65 : 0.4;
-    const gcmExtra =
-      input.cmip6SpreadC !== null && input.cmip6SpreadC !== undefined && Number.isFinite(input.cmip6SpreadC)
-        ? Math.min(1.4, input.cmip6SpreadC * 0.6)
-        : 0;
-    // Multi-model GCM + internal weather variability + emissions uncertainty
-    sigmaModelC = Math.hypot(1.9 + (yearsAhead / 24) * 1.65 + scenarioSpread, gcmExtra);
-  } else if (
+  if (
     input.ensembleSpread &&
     (input.ensembleSpread.sigmaTaC > 0 ||
       input.ensembleSpread.sigmaGhiWm2 > 0 ||
@@ -151,9 +132,7 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
   const confidenceTier = confidenceTierFromPct(missProbabilityPct);
 
   let summary = '';
-  if (input.isClimateProjection) {
-    summary = `${missProbabilityPct}% scenario & GCM variance (>±${toleranceC.toFixed(0)}°C) for ${input.climateYear ?? 2050} multi-model projection.`;
-  } else if (source === 'ensemble') {
+  if (source === 'ensemble') {
     summary = `~${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C), a rough estimate from 51-member ECMWF ensemble spread & sub-grid terrain.`;
   } else {
     summary = `~${missProbabilityPct}% likely off (>±${toleranceC.toFixed(0)}°C), a rough estimate from lead time & cloud variability.`;
@@ -173,127 +152,5 @@ export function computeForecastUncertainty(input: UncertaintyInput): Uncertainty
     confidenceTier,
     source,
     summary,
-  };
-}
-
-export interface ClimateProjectionParams {
-  taC: number;
-  rhPct: number;
-  v10Ms: number;
-  ghiWm2: number;
-  dniWm2: number;
-  dhiWm2: number;
-  cloudCoverPct: number;
-  lat: number;
-  lng: number;
-  utcMs: number;
-  uhiAirDeltaC: number;
-  groundAlbedo: number;
-  groundHeatingCoeff: number;
-  fSun: number;
-  svf: number;
-  year: 2035 | 2050;
-  scenario: ClimateScenario;
-  /** Optional live CMIP6 HighResMIP delta (°C) vs 2018-2022 baseline (SSP5-8.5 reference) */
-  cmip6DeltaSsp585C?: number | null;
-  /** Optional inter-model spread (°C) between EC-Earth3P-HR and MRI-AGCM3-2-S */
-  cmip6SpreadC?: number | null;
-}
-
-/**
- * Projects future regional warming (CMIP6 HighResMIP deltas when available, otherwise
- * IPCC AR6 latitude-weighted amplification + urban compounding) over observed local
- * baseline weather for 2035 and 2050 relocation planning.
- */
-export function projectClimateHorizon(params: ClimateProjectionParams): {
-  taProjectedC: number;
-  rhProjectedPct: number;
-  tmrtProjectedC: number;
-  utciProjectedC: number;
-  heatIndexProjectedC: number;
-  apparentTempProjectedC: number;
-  wetBulbProjectedC: number;
-  wbgtProjectedC: number;
-  dewPointProjectedC: number;
-  /** UTCI inputs were clamped into the polynomial's fitted domain (isOutsideUtciDomain) */
-  utciOutsideDomain: boolean;
-  warmingDeltaC: number;
-  uncertainty: UncertaintyResult;
-} {
-  const urbanCompound = params.uhiAirDeltaC > 0 ? 1 + Math.min(0.22, params.uhiAirDeltaC * 0.05) : 1;
-  let warmingDeltaC: number;
-
-  if (
-    params.cmip6DeltaSsp585C !== null &&
-    params.cmip6DeltaSsp585C !== undefined &&
-    Number.isFinite(params.cmip6DeltaSsp585C)
-  ) {
-    // IPCC AR6 WG1 Table SPM.1 scenario scaling relative to HighResMIP SSP5-8.5 trajectory
-    const scenarioRatio =
-      params.scenario === 'ssp585' ? 1.0 : params.year === 2035 ? 0.85 : 0.72;
-    warmingDeltaC = Math.max(0.0, params.cmip6DeltaSsp585C) * scenarioRatio * urbanCompound;
-  } else {
-    // IPCC AR6 global-mean warming delta relative to 2025 baseline + latitude amplification
-    const baseGlobalDelta =
-      params.year === 2035
-        ? params.scenario === 'ssp585'
-          ? 0.55
-          : 0.42
-        : params.scenario === 'ssp585'
-        ? 1.55
-        : 0.98;
-
-    const absLat = Math.abs(params.lat);
-    const polarAmp = absLat > 45 ? 1 + ((absLat - 45) / 45) * 0.65 : 1 + (absLat / 45) * 0.12;
-    warmingDeltaC = baseGlobalDelta * polarAmp * urbanCompound;
-  }
-
-  const taProjectedC = params.taC + warmingDeltaC;
-  // Clausius-Clapeyron holds specific humidity roughly near constant / slight RH dip over land
-  const rhProjectedPct = Math.max(8, Math.min(98, params.rhPct - warmingDeltaC * 0.65));
-
-  const solarPos = getSolarPosition(params.lat, params.lng, params.utcMs);
-  const tmrtProjectedC = computeSolarMRT({
-    taC: taProjectedC,
-    rhPct: rhProjectedPct,
-    ghiWm2: params.ghiWm2,
-    dniWm2: params.dniWm2,
-    dhiWm2: params.dhiWm2,
-    cloudCoverPct: params.cloudCoverPct,
-    solarAltitudeDeg: solarPos.altitudeDeg,
-    fSun: params.fSun,
-    svf: params.svf,
-    groundAlbedo: params.groundAlbedo,
-    groundHeatingCoeff: params.groundHeatingCoeff,
-  });
-
-  const utciRes = computeUTCI(taProjectedC, tmrtProjectedC, params.v10Ms, rhProjectedPct);
-  const aux = computeAuxiliaryIndices(taProjectedC, rhProjectedPct, tmrtProjectedC, params.v10Ms);
-
-  const uncertainty = computeForecastUncertainty({
-    utciC: utciRes.utciC,
-    leadHours: params.year === 2050 ? 200_000 : 80_000,
-    cloudCoverPct: params.cloudCoverPct,
-    ghiWm2: params.ghiWm2,
-    uhiEnabled: params.uhiAirDeltaC > 0,
-    isClimateProjection: true,
-    climateYear: params.year,
-    climateScenario: params.scenario,
-    cmip6SpreadC: params.cmip6SpreadC,
-  });
-
-  return {
-    taProjectedC,
-    rhProjectedPct,
-    tmrtProjectedC,
-    utciProjectedC: utciRes.utciC,
-    heatIndexProjectedC: aux.heatIndexC,
-    apparentTempProjectedC: aux.apparentTempC,
-    wetBulbProjectedC: aux.wetBulbC,
-    wbgtProjectedC: aux.wbgtC,
-    dewPointProjectedC: aux.dewPointC,
-    utciOutsideDomain: isOutsideUtciDomain(utciRes.flags),
-    warmingDeltaC,
-    uncertainty,
   };
 }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeGoingOutAdvice, computeLivabilityProfile } from '../../src/thermal/advisory';
+import { computeGoingOutAdvice } from '../../src/thermal/advisory';
 import { computeUrbanHeatIsland } from '../../src/thermal/uhi';
 import { runThermalGridComputation } from '../../src/thermal/worker';
 import type { ThermalComputeRequest } from '../../src/thermal/workerTypes';
 
-describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', () => {
+describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
   it('computes all 9 metrics and uncertainty grids in batch across hours', () => {
     const hours = 6;
     const width = 3;
@@ -47,7 +47,6 @@ describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', (
         uhiEnabled: true,
         exposureMode: 'sun',
         horizon: '48h',
-        climateScenario: 'ssp245',
         referenceNowUtcMs: nowMs,
       },
     };
@@ -92,7 +91,6 @@ describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', (
         uhiEnabled: false,
         exposureMode: 'sun',
         horizon: '48h',
-        climateScenario: 'ssp245',
         referenceNowUtcMs: nowMs,
       },
     };
@@ -107,7 +105,7 @@ describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', (
     expect(res.utciFlagged[2]).toBe(1);
   });
 
-  it('produces coherent Going-Out advice and 0-100 Livability profiles', () => {
+  it('produces coherent Going-Out advice', () => {
     const uhi = computeUrbanHeatIsland({
       morphology: {
         buildingDensity: 0.35,
@@ -170,12 +168,5 @@ describe('Thermal Worker Batch Computation & Going-Out / Livability Advisors', (
     expect(advice.runRating).toBe('Avoid');
     expect(advice.sunVsShadeDeltaC).toBe(6.0);
     expect(advice.bestWindowUtciC).toBe(24);
-
-    const livability = computeLivabilityProfile(timeline, uhi, 14.6);
-    expect(livability.score).toBeGreaterThanOrEqual(8);
-    expect(livability.score).toBeLessThanOrEqual(98);
-    expect(livability.extremeHeatDays2050Est).toBeGreaterThanOrEqual(
-      livability.extremeHeatDaysCurrentEst
-    );
   });
 });

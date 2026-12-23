@@ -13,8 +13,7 @@ export type TemperatureUnit = 'C' | 'F';
 export type WindUnit = 'ms' | 'kmh' | 'mph';
 export type ColorRenderMode = 'continuous' | 'categorical';
 export type ExposureMode = 'sun' | 'shade';
-export type ProjectionHorizon = '48h' | '7d' | '14d' | '2035' | '2050';
-export type ClimateScenario = 'ssp245' | 'ssp585';
+export type ProjectionHorizon = '48h' | '7d' | '14d';
 
 export interface UTCIValidityFlags {
   ta_out_of_range: boolean;
@@ -106,7 +105,7 @@ export interface EnsembleSpreadSample {
 }
 
 export type ConfidenceTier = 'Very High' | 'High' | 'Moderate' | 'Low' | 'Speculative';
-export type UncertaintySource = 'ensemble' | 'skill-decay' | 'climate-scenario';
+export type UncertaintySource = 'ensemble' | 'skill-decay';
 
 export interface UncertaintyResult {
   sigmaC: number;
@@ -163,21 +162,6 @@ export interface GoingOutAdvice {
   headline: string;
   tip: string;
   reliabilityNote: string | null;
-}
-
-export interface LivabilityProfile {
-  score: number;
-  verdict: string;
-  comfortHoursPct: number;
-  nightRecoveryMeanC: number;
-  humidBurdenPct: number;
-  uhiPenaltyPts: number;
-  projected2035UtciMeanC: number;
-  projected2050UtciMeanC: number;
-  extremeHeatDaysCurrentEst: number;
-  extremeHeatDays2050Est: number;
-  extremeHeatDays2050Range: [number, number];
-  summary: string;
 }
 
 export interface MetricMetadata {

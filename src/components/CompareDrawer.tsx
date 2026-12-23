@@ -16,7 +16,7 @@ export const CompareDrawer: React.FC = () => {
   return (
     <section
       id="hc-compare-drawer"
-      aria-label="Relocation Thermal Comparison"
+      aria-label="Compare Places"
       className="fixed inset-x-2.5 bottom-2.5 z-40 mx-auto max-w-[650px] md:top-[66px] md:bottom-auto"
     >
       <div className="hc-panel-elevated rounded-2xl p-4">
@@ -25,10 +25,10 @@ export const CompareDrawer: React.FC = () => {
             <GitCompare className="h-4 w-4 text-sky-600 dark:text-sky-400" />
             <div>
               <h3 className="font-display m-0 text-sm font-bold">
-                Relocation Thermal Comparison
+                Compare Places
               </h3>
               <p className="text-[11px] opacity-65">
-                Compare up to 3 neighborhoods or cities across peak stress, night cooling, UHI, and 2050 trajectory.
+                Compare up to 3 neighborhoods or cities across peak heat, overnight heat, and urban heat.
               </p>
             </div>
           </div>
@@ -54,11 +54,9 @@ export const CompareDrawer: React.FC = () => {
               <thead>
                 <tr className="border-b border-black/10 text-[10px] tracking-wider uppercase opacity-60 dark:border-white/10">
                   <th className="pb-2 pr-3">Location</th>
-                  <th className="pb-2 pr-3">Livability</th>
                   <th className="pb-2 pr-3">Peak / Min UTCI</th>
                   <th className="pb-2 pr-3">Night Recovery</th>
                   <th className="pb-2 pr-3">UHI ΔT</th>
-                  <th className="pb-2 pr-3">2050 Heat Days</th>
                   <th className="pb-2">Error Risk</th>
                 </tr>
               </thead>
@@ -88,9 +86,6 @@ export const CompareDrawer: React.FC = () => {
                         </button>
                       </div>
                     </td>
-                    <td className="font-mono-num py-2.5 pr-3 font-bold">
-                      {loc.livability.score}/100
-                    </td>
                     <td className="font-mono-num py-2.5 pr-3">
                       {formatTemp(loc.utciPeakC, tempUnit, 1)} /{' '}
                       {formatTemp(loc.utciMinC, tempUnit, 1)}
@@ -100,9 +95,6 @@ export const CompareDrawer: React.FC = () => {
                     </td>
                     <td className="font-mono-num py-2.5 pr-3">
                       {formatTemp(loc.uhiDeltaC, tempUnit, 1, true)}
-                    </td>
-                    <td className="font-mono-num py-2.5 pr-3">
-                      ~{loc.livability.extremeHeatDays2050Est}d/yr
                     </td>
                     <td className="font-mono-num py-2.5">
                       ~{loc.missProbabilityPct}% off

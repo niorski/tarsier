@@ -1,12 +1,10 @@
 import { create } from 'zustand';
 import type { MapTheme } from '../map/BasemapAdapter';
 import type {
-  ClimateScenario,
   ColorRenderMode,
   ExposureMode,
   GoingOutAdvice,
   HourlyThermalPoint,
-  LivabilityProfile,
   MetricId,
   MicroclimateRayResult,
   ProjectionHorizon,
@@ -38,7 +36,6 @@ export interface InspectedLocationData {
   microclimate: MicroclimateRayResult;
   timeline: HourlyThermalPoint[];
   advice: GoingOutAdvice;
-  livability: LivabilityProfile;
 }
 
 export interface SavedCompareLocation {
@@ -52,7 +49,6 @@ export interface SavedCompareLocation {
   nightRecoveryMeanC: number;
   uhiDeltaC: number;
   dewPointMeanC: number;
-  livability: LivabilityProfile;
   missProbabilityPct: number;
 }
 
@@ -106,7 +102,7 @@ function parseInitialHash(): Partial<InitialUrlParams> {
   if (Number.isFinite(h) && h >= 0) out.hourIndex = Math.floor(h);
 
   const horizon = sp.get('horizon') as ProjectionHorizon | null;
-  if (horizon && ['48h', '7d', '14d', '2035', '2050'].includes(horizon)) {
+  if (horizon && ['48h', '7d', '14d'].includes(horizon)) {
     out.horizon = horizon;
   }
 
@@ -156,7 +152,6 @@ export interface MapStoreState {
 
   // Time & projection horizon
   horizon: ProjectionHorizon;
-  climateScenario: ClimateScenario;
   hourIndex: number;
   hoursCount: number;
   hourlyIsoUtc: string[];
@@ -168,7 +163,6 @@ export interface MapStoreState {
   viewportMeanMissPct: number;
   viewportMeanSigmaC: number;
   usedEnsemble: boolean;
-  usedCmip6: boolean;
   activeUncertaintySample: UncertaintyResult | null;
 
   // Data status
@@ -188,7 +182,7 @@ export interface MapStoreState {
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
   inspected: InspectedLocationData | null;
-  inspectorTab: 'going_out' | 'uhi' | 'livability';
+  inspectorTab: 'going_out' | 'uhi';
   compareLocations: SavedCompareLocation[];
   isCompareOpen: boolean;
   isAboutOpen: boolean;
@@ -209,7 +203,6 @@ export interface MapStoreState {
   setTempUnit: (unit: TemperatureUnit) => void;
   setWindUnit: (unit: WindUnit) => void;
   setHorizon: (horizon: ProjectionHorizon) => void;
-  setClimateScenario: (scenario: ClimateScenario) => void;
   setHourIndex: (idx: number) => void;
   stepHourIndex: () => void;
   setIsPlaying: (playing: boolean) => void;
@@ -220,7 +213,6 @@ export interface MapStoreState {
     hourlyIsoUtc: string[];
     timestampsUtcMs: number[];
     usedEnsemble: boolean;
-    usedCmip6?: boolean;
     viewportMeanMissPct: number;
     viewportMeanSigmaC: number;
   }) => void;
@@ -235,7 +227,7 @@ export interface MapStoreState {
   clearToast: () => void;
   setHoverReadout: (hover: HoverReadout | null) => void;
   setInspected: (data: InspectedLocationData | null) => void;
-  setInspectorTab: (tab: 'going_out' | 'uhi' | 'livability') => void;
+  setInspectorTab: (tab: 'going_out' | 'uhi') => void;
   pinInspectedToCompare: () => void;
   removeCompareLocation: (id: string) => void;
   setCompareOpen: (open: boolean) => void;
@@ -267,7 +259,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   windUnit: 'ms',
 
   horizon: hashInit.horizon ?? '48h',
-  climateScenario: 'ssp245',
   hourIndex: hashInit.hourIndex ?? 0,
   hoursCount: 48,
   hourlyIsoUtc: [],
@@ -278,7 +269,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   viewportMeanMissPct: 11,
   viewportMeanSigmaC: 1.05,
   usedEnsemble: false,
-  usedCmip6: false,
   activeUncertaintySample: null,
 
   isFetchingWeather: false,
@@ -316,7 +306,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       isPlaying: false,
       hourIndex: horizon === s.horizon ? s.hourIndex : Math.min(s.hourIndex, horizon === '7d' ? 167 : horizon === '14d' ? 335 : 47),
     })),
-  setClimateScenario: (climateScenario) => set({ climateScenario }),
   setHourIndex: (hourIndex) =>
     set((s) => ({
       hourIndex: Math.max(0, Math.min(Math.max(0, s.hoursCount - 1), hourIndex)),
@@ -337,7 +326,6 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       hourlyIsoUtc: meta.hourlyIsoUtc,
       timestampsUtcMs: meta.timestampsUtcMs,
       usedEnsemble: meta.usedEnsemble,
-      usedCmip6: meta.usedCmip6 ?? false,
       viewportMeanMissPct: meta.viewportMeanMissPct,
       viewportMeanSigmaC: meta.viewportMeanSigmaC,
       hourIndex: Math.min(s.hourIndex, Math.max(0, meta.hoursCount - 1)),
@@ -383,6 +371,12 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
           )
         : 18;
 
+    const nightPoints = inspected.timeline.filter((p) => p.ghiWm2 < 15);
+    const nightMeanC =
+      nightPoints.length > 0
+        ? nightPoints.reduce((a, b) => a + b.utciC, 0) / nightPoints.length
+        : utciMinC;
+
     const nextList = [...compareLocations];
     if (!freeSlot && nextList.length >= 3) {
       nextList.shift();
@@ -396,10 +390,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       elevationM: inspected.elevationM,
       utciPeakC,
       utciMinC,
-      nightRecoveryMeanC: inspected.livability.nightRecoveryMeanC,
+      nightRecoveryMeanC: nightMeanC,
       uhiDeltaC: inspected.uhi.totalAirDeltaC,
       dewPointMeanC: dewMean,
-      livability: inspected.livability,
       missProbabilityPct: meanMiss,
     };
     nextList.push(entry);
@@ -414,7 +407,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       toast: {
         id: Date.now(),
         kind: 'info',
-        message: `Pinned "${inspected.name}" as Slot ${normalized[normalized.length - 1]!.slotLabel} for relocation comparison`,
+        message: `Pinned "${inspected.name}" as Slot ${normalized[normalized.length - 1]!.slotLabel} for comparison`,
       },
     });
   },

@@ -1,5 +1,4 @@
 import type {
-  ClimateDeltaGridPayload,
   EnsembleSpreadGridPayload,
   RawWeatherGridPayload,
 } from '../thermal/workerTypes';
@@ -47,12 +46,6 @@ export interface WeatherProvider {
     horizon: ProjectionHorizon,
     signal?: AbortSignal
   ): Promise<EnsembleSpreadGridPayload | null>;
-
-  fetchClimateDeltaGrid?(
-    grid: SnappedGridSpec,
-    year: 2035 | 2050,
-    signal?: AbortSignal
-  ): Promise<ClimateDeltaGridPayload | null>;
 
   fetchPointDetail(
     lat: number,
