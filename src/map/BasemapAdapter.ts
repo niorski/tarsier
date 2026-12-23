@@ -63,6 +63,8 @@ export interface BasemapAdapter {
   unmount(): void;
   setStyle(theme: MapTheme): void;
   flyTo(lngLat: [number, number], zoom?: number): void;
+  /** Pans just enough that a point sits between `top` and `bottom` (fractions of the map height). */
+  keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void;
   set3DMode(enabled: boolean): void;
   setTerrainEnabled(enabled: boolean): void;
   setSunPosition(azimuthDeg: number, altitudeDeg: number): void;

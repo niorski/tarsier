@@ -291,6 +291,19 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.animRafId = requestAnimationFrame(step);
   }
 
+  keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void {
+    const h = this.canvas?.clientHeight ?? 0;
+    if (!h) return;
+    const size = this.getWorldSize();
+    const centreY = latToWorldY(this.center[1], size);
+    const y = latToWorldY(lngLat[1], size) - centreY + h / 2;
+    const dy = y > h * band.bottom ? y - h * band.bottom : y < h * band.top ? y - h * band.top : 0;
+    if (Math.abs(dy) <= 1) return;
+    this.center = [this.center[0], clampLat(worldYToLat(centreY + dy, size))];
+    this.scheduleRender();
+    this.emitViewportSettledSoon(50);
+  }
+
   set3DMode(_enabled: boolean): void {
     // 2D Canvas compatibility mode does not support tilted WebGL extrusions
   }

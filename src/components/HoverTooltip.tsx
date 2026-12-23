@@ -11,7 +11,8 @@ export const HoverTooltip: React.FC = () => {
   const mapView = useMapStore((s) => s.mapView);
   const tempUnit = useMapStore((s) => s.tempUnit);
 
-  if (!hover) return null;
+  // Touch screens send a fake pointer move on tap; the card already shows the value
+  if (!hover || !window.matchMedia('(hover: hover)').matches) return null;
 
   const isGround = mapView === 'surface_heat';
   const isLevels = !isGround && activeMetric === 'heat_index';

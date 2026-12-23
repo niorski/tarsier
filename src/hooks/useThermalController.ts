@@ -18,11 +18,12 @@ import type {
   ThermalGridOverlayInput,
   ViewportBounds,
 } from '../map/BasemapAdapter';
+import { formatTemp } from '../utils/format';
 import { useMapStore, type InspectedLocationData } from '../store/useMapStore';
 import { FineFrameLoader } from './fineFrameLoader';
 import { computeGoingOutAdvice } from '../thermal/advisory';
 import { METRIC_METADATA } from '../thermal/constants';
-import { explainFinePoint, fineMorphologyAt, sampleFine, typicalLandCell } from '../thermal/fine';
+import { blendedMorphologyAt, explainFinePoint, sampleFine, typicalLandCell } from '../thermal/fine';
 import type { FineFrame } from '../thermal/fineTypes';
 import { computeAuxiliaryIndices } from '../thermal/indices';
 import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
@@ -119,6 +120,7 @@ export function useThermalController(
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
   const opacity = useMapStore((s) => s.opacity);
+  const tempUnit = useMapStore((s) => s.tempUnit);
   const showContours = useMapStore((s) => s.showContours);
   const showUncertaintyHatch = useMapStore((s) => s.showUncertaintyHatch);
   const showNaturalFeatures = useMapStore((s) => s.showNaturalFeatures);
@@ -772,6 +774,8 @@ export function useThermalController(
 
     const unsubClick = adapter.onClick((lngLat) => {
       inspectCoordinate(lngLat);
+      // On phones the card covers the lower half: keep the tapped spot visible above it
+      if (window.innerWidth < 768) adapter.keepVisible(lngLat, { top: 0.18, bottom: 0.44 });
     });
 
     return () => {
@@ -795,8 +799,8 @@ export function useThermalController(
     const state = useMapStore.getState();
 
     const metro = metroDataRef.current;
-    // Same land cell as the map, so the tapped number agrees with the colour under the finger
-    const landCell = metro ? fineMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
+    // Same land blend as the map, so the tapped number agrees with the colour under the finger
+    const landCell = metro ? blendedMorphologyAt(metro.land, lngLat[0], lngLat[1]) : null;
     const landTypical = metro && landCell ? typicalLandCell(metro.land) : null;
     const cityName = metro ? findCityName(metro.cities, lngLat[0], lngLat[1]) : null;
     const surfaceHeatRank = metro
@@ -968,14 +972,17 @@ export function useThermalController(
       customName ?? `${lngLat[1].toFixed(3)}°, ${lngLat[0].toFixed(3)}°`;
 
     // Instant interpolated preview from regional grid (or global backdrop if clicked outside regional bounds)
-    const previewWeather =
+    const insideGrid = Boolean(
       rawWeather &&
-      lngLat[0] >= rawWeather.bounds[0] &&
-      lngLat[0] <= rawWeather.bounds[2] &&
-      lngLat[1] >= rawWeather.bounds[1] &&
-      lngLat[1] <= rawWeather.bounds[3]
-        ? rawWeather
-        : lastGlobalWeatherRef.current ?? rawWeather;
+        lngLat[0] >= rawWeather.bounds[0] &&
+        lngLat[0] <= rawWeather.bounds[2] &&
+        lngLat[1] >= rawWeather.bounds[1] &&
+        lngLat[1] <= rawWeather.bounds[3]
+    );
+    const previewWeather = insideGrid ? rawWeather : lastGlobalWeatherRef.current ?? rawWeather;
+    // On the neighbourhood map the card reads the same weather as the colours. A separate forecast
+    // for the exact point could put the number in a different level from the map, and costs a request.
+    const matchesMap = Boolean(landCell && insideGrid);
 
     if (previewWeather) {
       const hCount = previewWeather.timestampsUtcMs.length;
@@ -1028,7 +1035,7 @@ export function useThermalController(
         name: displayName,
         lngLat,
         elevationM: Math.round(elev),
-        isRefining: true,
+        isRefining: !matchesMap,
         isExactOpenMeteo: false,
         morphology: { ...morphology, svf: svfCombined },
         uhi: uhiNow,
@@ -1044,6 +1051,7 @@ export function useThermalController(
 
     // Precision single-point Open-Meteo + Ensemble refinement
     pointAbortRef.current?.abort();
+    if (matchesMap) return;
     const ptController = new AbortController();
     pointAbortRef.current = ptController;
     try {
@@ -1237,16 +1245,24 @@ export function useThermalController(
           ? pt.wbgtC
           : pt.dewPointC
         : 0;
-      const sign = meta.isDelta && val > 0 ? '+' : '';
+      const rank = inspected.surfaceHeatRank;
+      const label =
+        mapView === 'surface_heat'
+          ? rank === null
+            ? 'No reading'
+            : `Hotter than ${Math.round(rank)}%`
+          : activeMetric === 'heat_index'
+          ? `Feels like ${formatTemp(val, tempUnit, 0)}`
+          : `${meta.shortName} ${formatTemp(val, tempUnit, 1, Boolean(meta.isDelta))}`;
       pins.push({
         id: 'primary-pin',
         lngLat: inspected.lngLat,
         kind: 'primary',
-        label: `${meta.shortName} ${sign}${val.toFixed(1)}°C`,
+        label,
       });
     }
     adapter.setPins(pins);
-  }, [inspected, compareLocations, activeMetric, hourIndex, mountVersion]);
+  }, [inspected, compareLocations, activeMetric, mapView, tempUnit, hourIndex, mountVersion]);
 
   // Keep URL hash cleanly synced
   useEffect(() => {

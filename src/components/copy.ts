@@ -48,7 +48,7 @@ export const COPY = {
     scene: (years: string, scenes: number, localTime: string) =>
       `A typical dry-season morning (around ${localTime}), from Landsat 8 satellite images, ${years}. ${scenes} clear ${
         scenes === 1 ? 'scene' : 'scenes'
-      } averaged.`,
+      } combined.`,
     sceneNoInfo: 'A typical dry-season mid-morning, from Landsat 8 satellite images.',
     noTimeSlider: 'This layer does not change by the hour.',
     noDataOutside: 'No ground heat data for this view. Move the map to Metro Manila.',

@@ -168,5 +168,8 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
     expect(advice.runRating).toBe('Avoid');
     expect(advice.sunVsShadeDeltaC).toBe(6.0);
     expect(advice.bestWindowUtciC).toBe(24);
+    // Never recommends the middle of the night, and says the time in plain words
+    expect(advice.bestWindowLabel).toMatch(/^([5-9]|1[0-2]) AM$|^(12|[1-9]) PM$/);
+    expect(advice.peakHazardLabel).toMatch(/^\d{1,2} (AM|PM)$/);
   });
 });

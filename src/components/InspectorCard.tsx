@@ -333,7 +333,7 @@ export const InspectorCard: React.FC = () => {
               onClick={() => setExpandedId(expanded ? null : inspected.id)}
               className={`mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 text-sm font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 ${focusRing}`}
             >
-              <span>{expanded ? COPY.card.hideDetails : fine ? whyLabel : COPY.card.seeNumbers}</span>
+              <span>{expanded ? COPY.card.hideDetails : fine && !isGround ? whyLabel : COPY.card.seeNumbers}</span>
               {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </button>
           </div>
@@ -396,7 +396,7 @@ export const InspectorCard: React.FC = () => {
                     {inspected.lngLat[1].toFixed(4)}°, {inspected.lngLat[0].toFixed(4)}°
                   </span>
                   <span>Elev {inspected.elevationM} m</span>
-                  <span>{inspected.isExactOpenMeteo ? 'Exact point' : 'Grid interp'}</span>
+                  <span>{inspected.isExactOpenMeteo ? 'Exact point' : 'Same data as the map'}</span>
                 </div>
 
                 <div className="flex items-center gap-2 text-xs">

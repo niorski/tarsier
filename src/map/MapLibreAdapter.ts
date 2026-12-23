@@ -466,6 +466,14 @@ export class MapLibreAdapter implements BasemapAdapter {
     });
   }
 
+  keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void {
+    if (!this.map) return;
+    const h = this.map.getContainer().clientHeight;
+    const y = this.map.project(lngLat).y;
+    const dy = y > h * band.bottom ? y - h * band.bottom : y < h * band.top ? y - h * band.top : 0;
+    if (Math.abs(dy) > 1) this.map.panBy([0, dy], { duration: 300 });
+  }
+
   set3DMode(enabled: boolean): void {
     this.is3D = enabled;
     if (!this.map) return;

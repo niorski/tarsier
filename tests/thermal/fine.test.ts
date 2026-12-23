@@ -7,6 +7,7 @@ import {
   fineSvf,
   sampleFine,
   typicalLandCell,
+  blendedMorphologyAt,
 } from '../../src/thermal/fine';
 import { LAND_FRACTION_SCALE, type FineLandGrid } from '../../src/thermal/fineTypes';
 import { latToMercatorY, mercatorYToLat, interpolateBilinearMercator } from '../../src/thermal/interpolate';
@@ -293,6 +294,27 @@ describe('urban heat effect', () => {
       expect(frameOf(flat, weather, 'air_temp').values[0]).toBeCloseTo(ta, 3);
     }
     expect(typical.buildingDensity).toBeCloseTo((DENSE.b + GREEN.b) / 2, 2);
+  });
+
+  it('a tapped point between cells reads the colour drawn there', () => {
+    const land = makeLand(40, 40, (i, j) => ((i * 7 + j * 5) % 3 ? DENSE : GREEN));
+    const weather = uniformWeather(NIGHT_UTC, false);
+    const frame = frameOf(land, weather, 'air_temp');
+    const alt = (lng: number, lat: number) => getSolarPosition(lat, lng, NIGHT_UTC).altitudeDeg;
+    const delta = (m: UrbanMorphologyCell, lng: number, lat: number) =>
+      computeUrbanHeatIsland({
+        morphology: m, taC: 29, v10Ms: 1.5, cloudCoverPct: 10, ghiWm2: 0,
+        solarAltitudeDeg: alt(lng, lat), localSolarHour: (((13 + lng / 15) % 24) + 24) % 24,
+      }).totalAirDeltaC;
+    let worst = 0;
+    for (let k = 0; k < 60; k++) {
+      const lng = 120.92 + ((k * 0.0137) % 0.26);
+      const lat = 14.37 + ((k * 0.0211) % 0.4);
+      const tapped = 29 + delta(blendedMorphologyAt(land, lng, lat)!, lng, lat) - delta(typicalLandCell(land), lng, lat);
+      worst = Math.max(worst, Math.abs(tapped - sampleFine(land, frame.values, lng, lat)!));
+    }
+    // Worst case on purpose: dense and green cells alternate, and the model is not linear between them
+    expect(worst).toBeLessThan(0.35);
   });
 
   it('the map and the explanation agree on how much hotter a cell is than the forecast', () => {

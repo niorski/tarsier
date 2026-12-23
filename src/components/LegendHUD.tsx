@@ -20,6 +20,15 @@ function lutColor(lut: Uint8Array, norm: number): string {
   return `rgb(${lut[o]}, ${lut[o + 1]}, ${lut[o + 2]})`;
 }
 
+/** Colours inside one level. Samples stay clear of the edges, where the table blends two levels. */
+function levelGradient(lut: Uint8Array, lo: number, hi: number): string {
+  const inset = 0.5;
+  const stops = [0, 0.25, 0.5, 0.75, 1].map((t) =>
+    lutColor(lut, normalizeMetricValue('heat_index', lo + inset + t * (hi - lo - 2 * inset)))
+  );
+  return `linear-gradient(to right, ${stops.join(', ')})`;
+}
+
 /** Relative widths of the five level blocks; the first is wider because "Comfortable" is a long word. */
 const LEVEL_WIDTHS = [1.25, 1, 1, 1, 1] as const;
 const LEVEL_WIDTH_TOTAL = LEVEL_WIDTHS.reduce((a, b) => a + b, 0);
@@ -198,10 +207,7 @@ export const LegendHUD: React.FC = () => {
                         active ? 'ring-2 ring-slate-900 ring-offset-1 dark:ring-white' : ''
                       }`}
                       style={{
-                        background: `linear-gradient(to right, ${lutColor(
-                          lut,
-                          normalizeMetricValue('heat_index', lo)
-                        )}, ${lutColor(lut, normalizeMetricValue('heat_index', hi))})`,
+                        background: levelGradient(lut, lo, hi),
                       }}
                       aria-hidden="true"
                     />

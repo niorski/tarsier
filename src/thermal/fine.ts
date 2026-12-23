@@ -127,6 +127,55 @@ export function fineMorphologyAt(
   return c ? cellMorphology(land, c.y * land.width + c.x) : null;
 }
 
+/**
+ * Land at a point blended from the surrounding cell centres, the way the map blends colours. Use it
+ * for a tapped point so its number matches the colour drawn there. Null outside bounds.
+ */
+export function blendedMorphologyAt(
+  land: FineLandGrid,
+  lng: number,
+  lat: number
+): UrbanMorphologyCell | null {
+  if (!cellAt(land, lng, lat)) return null;
+  const { width, height } = land;
+  const [west, south, east, north] = land.bounds;
+  const mySouth = latToMercatorY(south);
+  const u = (lng - west) / (east - west);
+  const v = (latToMercatorY(lat) - mySouth) / (latToMercatorY(north) - mySouth);
+  const gx = Math.max(0, Math.min(width - 1, u * width - 0.5));
+  const gy = Math.max(0, Math.min(height - 1, v * height - 0.5));
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const tx = gx - x0;
+  const ty = gy - y0;
+  const out: UrbanMorphologyCell = {
+    buildingDensity: 0,
+    meanHeightM: 0,
+    imperviousFraction: 0,
+    vegetationFraction: 0,
+    waterFraction: 0,
+    svf: 0,
+    hasVectorDetail: true,
+  };
+  for (const [x, y, w] of [
+    [x0, y0, (1 - tx) * (1 - ty)],
+    [x1, y0, tx * (1 - ty)],
+    [x0, y1, (1 - tx) * ty],
+    [x1, y1, tx * ty],
+  ] as const) {
+    const c = cellMorphology(land, y * width + x);
+    out.buildingDensity += w * c.buildingDensity;
+    out.meanHeightM += w * c.meanHeightM;
+    out.imperviousFraction += w * c.imperviousFraction;
+    out.vegetationFraction += w * c.vegetationFraction;
+    out.waterFraction += w * c.waterFraction;
+    out.svf += w * c.svf;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // sampleFine
 // ---------------------------------------------------------------------------------------------
@@ -691,9 +740,8 @@ export function explainFinePointDetailed(
   lng: number,
   lat: number
 ): FinePointDetail | null {
-  const cell = cellAt(land, lng, lat);
-  if (!cell) return null;
-  const point = cellMorphology(land, cell.y * land.width + cell.x);
+  const point = blendedMorphologyAt(land, lng, lat);
+  if (!point) return null;
   const w = weatherAtPoint(weather, hourIndex, lng, lat);
   if (!w || !Number.isFinite(w.ta) || !Number.isFinite(w.v10)) return null;
   const typical = typicalLandCell(land);

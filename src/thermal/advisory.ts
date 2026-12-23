@@ -5,12 +5,18 @@ import type {
   HourlyThermalPoint,
 } from './types';
 
-function formatShortHour(utcMs: number, lng: number): string {
-  const offsetHours = Math.round(lng / 15);
-  const d = new Date(utcMs + offsetHours * 3_600_000);
-  const h = d.getUTCHours().toString().padStart(2, '0');
-  return `${h}:00`;
+function localHour(utcMs: number, lng: number): number {
+  return new Date(utcMs + Math.round(lng / 15) * 3_600_000).getUTCHours();
 }
+
+function formatShortHour(utcMs: number, lng: number): string {
+  const h = localHour(utcMs, lng);
+  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** Hours when people would plan to be outside; "best time: 2 AM" helps nobody. */
+const WAKING_FROM_H = 5;
+const WAKING_TO_H = 21;
 
 function rateWalk(utciC: number): ActivityRating {
   if (utciC >= 9 && utciC <= 28) return 'Ideal';
@@ -60,17 +66,23 @@ export function computeGoingOutAdvice(
   const scan = windowSlice.length > 0 ? windowSlice : [safeCurrent];
 
   // Optimal window minimizes distance from thermoneutral sweet spot (19 °C)
-  let bestPoint = scan[0]!;
+  const waking = scan.filter((p) => {
+    const h = localHour(p.utcMs, lng);
+    return h >= WAKING_FROM_H && h <= WAKING_TO_H;
+  });
+  let bestPoint = waking[0] ?? scan[0]!;
   let bestPenalty = Infinity;
   let peakPoint = scan[0]!;
   let maxStrain = -Infinity;
 
-  for (const p of scan) {
+  for (const p of waking.length > 0 ? waking : scan) {
     const distNeutral = Math.abs(p.utciC - 19);
     if (distNeutral < bestPenalty) {
       bestPenalty = distNeutral;
       bestPoint = p;
     }
+  }
+  for (const p of scan) {
     const strain = p.utciC > 26 ? p.utciC - 26 : p.utciC < 9 ? 9 - p.utciC : 0;
     if (strain > maxStrain) {
       maxStrain = strain;
@@ -83,8 +95,8 @@ export function computeGoingOutAdvice(
   const runRating = rateRun(safeCurrent.utciC);
   const commuteRating = rateCommute(safeCurrent.utciC);
 
-  const bestWindowLabel = `${formatShortHour(bestPoint.utcMs, lng)} local`;
-  const peakHazardLabel = `${formatShortHour(peakPoint.utcMs, lng)} local`;
+  const bestWindowLabel = formatShortHour(bestPoint.utcMs, lng);
+  const peakHazardLabel = formatShortHour(peakPoint.utcMs, lng);
 
   let headline = `${cat.shortLabel} at selected hour`;
   if (walkRating === 'Ideal') {
