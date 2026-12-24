@@ -148,3 +148,35 @@ test('the 2D fallback draws a green outline that the toggle hides', async ({ pag
   await toggleNature(page, false);
   await expect.poll(async () => greenShare(await patch(page, edge, 16, 16))).toBeLessThan(0.02);
 });
+
+test('a tower hides the trees and outline behind it, also after a style switch', async ({ page }) => {
+  await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  // Makati, tilted, looking at Manila South Cemetery with a tower standing in front of it
+  await page.goto('/#lat=14.5615&lng=121.0205&z=15.3&3d=1', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const tower = { x: 491, y: 260 };
+  const trees = { x: 430, y: 225 };
+  const grey = async () => {
+    const rgb = await patch(page, tower, 16, 60);
+    let n = 0;
+    // The heat colours are far from grey, so this is true only once the building is drawn
+    for (let i = 0; i < rgb.length; i += 3) {
+      if (Math.abs(rgb[i]! - rgb[i + 1]!) < 30 && rgb[i + 2]! >= rgb[i]!) n++;
+    }
+    return n / (rgb.length / 3);
+  };
+  for (const style of [null, 'Detailed']) {
+    if (style) {
+      await page.click('#hc-options-btn');
+      await page.getByRole('button', { name: new RegExp(`^${style}`) }).click();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(1500);
+    }
+    await expect
+      .poll(async () => greenShare(await patch(page, trees, 50, 40)), { timeout: 20_000 })
+      .toBeGreaterThan(0.1);
+    await expect.poll(grey, { timeout: 20_000 }).toBeGreaterThan(0.97);
+    expect(greenShare(await patch(page, tower, 16, 60))).toBeLessThan(0.01);
+  }
+});

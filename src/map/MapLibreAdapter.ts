@@ -634,15 +634,18 @@ export class MapLibreAdapter implements BasemapAdapter {
         visible: this.naturalFeaturesVisible,
         font: pickLabelFont(layers),
       });
-      const firstLabelLayerId = this.getFirstLabelLayerId(map);
+      // Under the 3D buildings, which hide what stands behind them
+      const aboveGreen = map.getLayer(BUILDING_3D_LAYER_ID)
+        ? BUILDING_3D_LAYER_ID
+        : this.getFirstLabelLayerId(map);
       if (!map.getLayer(this.treeLayer.id)) {
-        map.addLayer(this.treeLayer, firstLabelLayerId);
+        map.addLayer(this.treeLayer, aboveGreen);
         map.setLayoutProperty(this.treeLayer.id, 'visibility', this.naturalFeaturesVisible ? 'visible' : 'none');
       }
       const firstPlaceLayerId = this.getFirstPlaceLabelLayerId(map);
       for (const spec of specs) {
         if (map.getLayer(spec.id)) continue;
-        map.addLayer(spec, spec.id === GREEN_NAME_LAYER_ID ? firstPlaceLayerId : firstLabelLayerId);
+        map.addLayer(spec, spec.id === GREEN_NAME_LAYER_ID ? firstPlaceLayerId : aboveGreen);
       }
       this.syncBasemapParkNames();
     } catch (err) {
@@ -1171,7 +1174,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional 3D building extrusion layer skipped:', err);
     }
 
-    // 6. City (LGU) outlines: above the heat field, natural features and 3D buildings, below text labels
+    // 6. City (LGU) outlines: above the heat field and natural features, below 3D buildings and text labels
     try {
       if (!map.getSource(CITY_SOURCE_ID)) {
         map.addSource(CITY_SOURCE_ID, {
@@ -1231,8 +1234,9 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   /**
    * Bottom to top: basemap, hillshade, heat field (regional + fine), natural features, contours,
-   * shadows, 3D buildings, city outlines, trees and outlines of green spaces, then the basemap's own text labels. A style switch can
-   * leave our layers underneath the new basemap (e.g. satellite imagery), so re-stack them every time.
+   * shadows, city outlines, trees and outlines of green spaces, 3D buildings (so they hide what stands
+   * behind them), then the basemap's own text labels. A style switch can leave our layers underneath
+   * the new basemap (e.g. satellite imagery), so re-stack them every time.
    */
   private enforceLayerOrder(map: MapLibreMap): void {
     try {
@@ -1243,11 +1247,11 @@ export class MapLibreAdapter implements BasemapAdapter {
         ...NAT_LAYER_IDS,
         CONTOUR_LINE_LAYER_ID,
         SHADOW_LAYER_ID,
-        BUILDING_3D_LAYER_ID,
         CITY_CASING_LAYER_ID,
         CITY_LINE_LAYER_ID,
         this.treeLayer.id,
         ...GREEN_OUTLINE_LAYER_IDS,
+        BUILDING_3D_LAYER_ID,
         CONTOUR_LABEL_LAYER_ID,
       ];
       for (const id of stack) {
