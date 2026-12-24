@@ -4,7 +4,7 @@ import type { GreenSpaceFeature } from '../map/BasemapAdapter';
 import { useMapStore } from '../store/useMapStore';
 import { COPY } from './copy';
 import { greenSpaceCamera, greenSpacesInView, viewBounds } from './greenSpacesView';
-import { HedgeMark } from './HedgeMark';
+import { GreenSpaceMark } from './GreenSpaceMark';
 
 /** Names shown before "Show all". */
 const FIRST = 8;
@@ -51,7 +51,7 @@ export const GreenSpacesToggle: React.FC<{ count: number; open: boolean; onToggl
     }`}
   >
     <span className="flex items-center gap-0.5">
-      <HedgeMark />
+      <GreenSpaceMark />
       <span className="font-mono-num text-[11px] leading-none font-bold">{count}</span>
     </span>
     <span className="mt-0.5 text-[11px] leading-none font-semibold">{COPY.greenSpaces.short}</span>

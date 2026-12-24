@@ -22,6 +22,7 @@ import type {
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
+  TreeCanopies,
   ViewportBounds,
 } from './BasemapAdapter';
 import {
@@ -32,7 +33,6 @@ import {
 import {
   buildGreenSpaceLayers,
   buildGreenSpaceMapData,
-  GREEN_HEDGE_SOURCE_ID,
   GREEN_NAME_LAYER_ID,
   GREEN_NAME_SOURCE_ID,
   GREEN_OUTLINE_LAYER_IDS,
@@ -41,7 +41,6 @@ import {
   withoutNames,
   type GreenSpaceMapData,
 } from './greenSpaceLayers';
-import { ensureHedgeImages } from './hedgeArt';
 import { ScalarFieldLayer } from './scalarFieldLayer';
 import {
   isDarkMapTheme,
@@ -52,6 +51,7 @@ import {
   resolveMapStyle,
   TERRARIUM_DEM_TILES,
 } from './styles';
+import { TreeCanopyLayer } from './treeCanopyLayer';
 import {
   extractNearbyBuildings,
   extractViewportBuildings,
@@ -73,7 +73,6 @@ const NAT_LAYER_IDS = [
 /** Our own symbol layers, which are not basemap labels */
 const OWN_SYMBOL_LAYER_IDS = new Set<string>([
   CONTOUR_LABEL_LAYER_ID,
-  ...GREEN_OUTLINE_LAYER_IDS,
   GREEN_NAME_LAYER_ID,
 ]);
 const SHADOW_SOURCE_ID = 'tarsier-shadows-src';
@@ -119,6 +118,7 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   private map: MapLibreMap | null = null;
   private scalarLayer = new ScalarFieldLayer();
+  private treeLayer = new TreeCanopyLayer();
   private currentTheme: MapTheme = 'light';
   private styleTier: StyleTier = 'primary';
   private styleLoadedForCurrentTier = false;
@@ -143,7 +143,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   private latestCities: CityBoundaryCollection | null = null;
   private latestContours: ContourCollection | null = null;
   private latestGreenSpaces: GreenSpaceCollection | null = null;
-  /** Hedge, outlines and names worked out from latestGreenSpaces, kept for style switches */
+  /** Outlines and names worked out from latestGreenSpaces, kept for style switches */
   private greenData: GreenSpaceMapData | null = null;
   /** The basemap's own filters on place names, by layer id, for the current style */
   private poiFilters = new Map<string, FilterSpecification | undefined>();
@@ -608,7 +608,12 @@ export class MapLibreAdapter implements BasemapAdapter {
     if (this.map && this.styleLoadedForCurrentTier) this.syncGreenSpaces();
   }
 
-  /** Adds or refreshes the hedge, plain outline and names of green spaces on the current style. */
+  setTreeCanopies(trees: TreeCanopies | null): void {
+    // The layer keeps the trees itself, across style switches too
+    this.treeLayer.setTrees(trees);
+  }
+
+  /** Adds or refreshes the outlines, trees and names of green spaces on the current style. */
   private syncGreenSpaces(): void {
     const map = this.map;
     if (!map) return;
@@ -616,15 +621,13 @@ export class MapLibreAdapter implements BasemapAdapter {
       this.greenData ??= buildGreenSpaceMapData(this.latestGreenSpaces);
       const sources: Array<[string, GeoJSON.FeatureCollection]> = [
         [GREEN_OUTLINE_SOURCE_ID, this.greenData.outlines],
-        [GREEN_HEDGE_SOURCE_ID, this.greenData.hedge],
         [GREEN_NAME_SOURCE_ID, this.greenData.names],
       ];
       for (const [id, data] of sources) {
         const src = map.getSource(id) as GeoJSONSource | undefined;
         if (src) src.setData(data);
-        else map.addSource(id, { type: 'geojson', data, ...(id === GREEN_HEDGE_SOURCE_ID ? { buffer: 64 } : {}) });
+        else map.addSource(id, { type: 'geojson', data, lineMetrics: id === GREEN_OUTLINE_SOURCE_ID });
       }
-      ensureHedgeImages(map);
       const layers = map.getStyle()?.layers ?? [];
       const specs = buildGreenSpaceLayers({
         theme: this.currentTheme,
@@ -632,6 +635,10 @@ export class MapLibreAdapter implements BasemapAdapter {
         font: pickLabelFont(layers),
       });
       const firstLabelLayerId = this.getFirstLabelLayerId(map);
+      if (!map.getLayer(this.treeLayer.id)) {
+        map.addLayer(this.treeLayer, firstLabelLayerId);
+        map.setLayoutProperty(this.treeLayer.id, 'visibility', this.naturalFeaturesVisible ? 'visible' : 'none');
+      }
       const firstPlaceLayerId = this.getFirstPlaceLabelLayerId(map);
       for (const spec of specs) {
         if (map.getLayer(spec.id)) continue;
@@ -662,7 +669,7 @@ export class MapLibreAdapter implements BasemapAdapter {
     this.naturalFeaturesVisible = visible;
     if (!this.map) return;
     const vis = visible ? 'visible' : 'none';
-    for (const id of [...NAT_LAYER_IDS, ...GREEN_OUTLINE_LAYER_IDS, GREEN_NAME_LAYER_ID]) {
+    for (const id of [...NAT_LAYER_IDS, this.treeLayer.id, ...GREEN_OUTLINE_LAYER_IDS, GREEN_NAME_LAYER_ID]) {
       if (this.map.getLayer(id)) {
         this.map.setLayoutProperty(id, 'visibility', vis);
       }
@@ -1211,7 +1218,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional city outline layer skipped:', err);
     }
 
-    // 7. Green spaces: a leafy hedge on the boundary plus the name, never a fill
+    // 7. Green spaces: a clean outline, the trees that stand there and the name, never a fill
     this.syncGreenSpaces();
 
     this.enforceLayerOrder(map);
@@ -1224,7 +1231,7 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   /**
    * Bottom to top: basemap, hillshade, heat field (regional + fine), natural features, contours,
-   * shadows, 3D buildings, city outlines, green hedges, then the basemap's own text labels. A style switch can
+   * shadows, 3D buildings, city outlines, trees and outlines of green spaces, then the basemap's own text labels. A style switch can
    * leave our layers underneath the new basemap (e.g. satellite imagery), so re-stack them every time.
    */
   private enforceLayerOrder(map: MapLibreMap): void {
@@ -1239,6 +1246,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         BUILDING_3D_LAYER_ID,
         CITY_CASING_LAYER_ID,
         CITY_LINE_LAYER_ID,
+        this.treeLayer.id,
         ...GREEN_OUTLINE_LAYER_IDS,
         CONTOUR_LABEL_LAYER_ID,
       ];

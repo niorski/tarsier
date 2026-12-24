@@ -18,8 +18,7 @@ import type {
   ViewportBounds,
 } from './BasemapAdapter';
 import { CITY_CASING_EXTRA_PX, cityLineWidth, cityOutlineStyle, cityRings } from './cityOutline';
-import { greenSpaceRings } from './greenSpaceLayers';
-import { HEDGE_EDGE, HEDGE_LINE } from './hedgeArt';
+import { greenSpaceRings, OUTLINE_DEEP, OUTLINE_EDGE, OUTLINE_MID } from './greenSpaceLayers';
 import { fineFieldToRGBA, isValidFineField, samePackedInput } from './fineField';
 import { isDarkMapTheme } from './styles';
 
@@ -413,6 +412,10 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.latestGreenSpaces = collection;
     this.greenRingList = greenSpaceRings(collection).map((r) => ({ ...boxedRing(r.pts), from: r.from }));
     this.scheduleRender();
+  }
+
+  setTreeCanopies(): void {
+    // Trees need the WebGL renderer; here the outline alone marks a green space
   }
 
   setNaturalFeaturesVisible(visible: boolean): void {
@@ -1248,11 +1251,11 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     if (!this.naturalFeaturesVisible) return;
     const path = this.ringPath(this.greenRingList.filter((r) => r.from <= this.zoom));
     if (!path) return;
-    const width = Math.max(1.8, Math.min(6, 1.8 + (this.zoom - 11) * 0.9));
+    const width = Math.max(1.6, Math.min(4.5, 1.6 + (this.zoom - 11) * 0.45));
     this.strokeLayers(ctx, path, [
-      [HEDGE_EDGE, width + 1.8],
-      [HEDGE_LINE, width],
-      ['#7DB84A', width * 0.38],
+      [OUTLINE_EDGE, width + 1.8],
+      [OUTLINE_DEEP, width],
+      [OUTLINE_MID, width * 0.4],
     ]);
   }
 

@@ -63,6 +63,18 @@ export interface GreenSpaceCollection {
   features: GreenSpaceFeature[];
 }
 
+/**
+ * Trees of the green spaces as seen from above, most important (largest) first.
+ * All arrays have `count` entries.
+ */
+export interface TreeCanopies {
+  count: number;
+  lng: Float64Array;
+  lat: Float64Array;
+  crownRadiusM: Float32Array;
+  heightM: Float32Array;
+}
+
 export interface CityBoundaryCollection {
   type: 'FeatureCollection';
   features: Array<{
@@ -112,6 +124,8 @@ export interface BasemapAdapter {
   setCityBoundaries(geojson: CityBoundaryCollection | null, theme: MapTheme): void;
   /** Named green spaces of Metro Manila: outline and name only, never a fill. */
   setGreenSpaces(collection: GreenSpaceCollection | null): void;
+  /** Trees inside the green spaces, drawn at their real place and size once zoomed in. */
+  setTreeCanopies(trees: TreeCanopies | null): void;
   setNaturalFeaturesVisible(visible: boolean): void;
   setContours(geojson: ContourCollection | null, theme: MapTheme): void;
   setBuildingShadows(geojson: { type: 'FeatureCollection'; features: unknown[] } | null): void;

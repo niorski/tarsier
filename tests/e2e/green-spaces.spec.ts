@@ -76,15 +76,17 @@ const edge = park.geometry.coordinates[0]!
   .filter((p) => p.x > VIEW.width / 2)
   .reduce((best, p) => (Math.abs(p.y - VIEW.height / 2) < Math.abs(best.y - VIEW.height / 2) ? p : best));
 const name = { x: VIEW.width / 2, y: VIEW.height / 2 };
-const inside = { x: VIEW.width / 2 + 120, y: VIEW.height / 2 + 90 };
+const inside = { x: VIEW.width / 2 + 40, y: VIEW.height / 2 + 150 };
+const outside = { x: edge.x + 110, y: edge.y };
+const NAME_AREA = [300, 150] as const; // the name moves aside when a city label is in the way
 
 async function expectGreenSpace(page: Page) {
   await expect
     .poll(async () => greenShare(await patch(page, edge, 16, 16)), { timeout: 20_000 })
-    .toBeGreaterThan(0.35);
+    .toBeGreaterThan(0.12);
 }
 
-test('a park has a green hedge and a name but nothing drawn inside, and the toggle hides both', async ({ page }) => {
+test('a park has a green outline and a name but no fill, and the toggle hides them', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await mockOpenMeteo(page);
@@ -96,24 +98,24 @@ test('a park has a green hedge and a name but nothing drawn inside, and the togg
 
   const on = {
     edge: await patch(page, edge, 16, 16),
-    name: await patch(page, name, 120, 44),
-    inside: await patch(page, inside, 60, 60),
+    name: await patch(page, name, ...NAME_AREA),
+    inside: await patch(page, inside, 90, 90),
   };
   await toggleNature(page, false);
   await expect.poll(async () => greenShare(await patch(page, edge, 16, 16))).toBeLessThan(0.02);
   await page.waitForTimeout(800);
 
-  expect(changedShare(on.edge, await patch(page, edge, 16, 16))).toBeGreaterThan(0.35);
-  expect(changedShare(on.name, await patch(page, name, 120, 44))).toBeGreaterThan(0.12);
-  // The heat inside the park looks the same with and without the green space layer
-  expect(changedShare(on.inside, await patch(page, inside, 60, 60))).toBeLessThan(0.01);
+  expect(changedShare(on.edge, await patch(page, edge, 16, 16))).toBeGreaterThan(0.2);
+  expect(changedShare(on.name, await patch(page, name, ...NAME_AREA))).toBeGreaterThan(0.015);
+  // Trees may cover part of the ground, but most of the heat stays visible: there is no fill
+  expect(changedShare(on.inside, await patch(page, inside, 90, 90))).toBeLessThan(0.45);
 
   await toggleNature(page, true);
   await expectGreenSpace(page);
   expect(errors).toEqual([]);
 });
 
-test('the hedge survives switching the map style', async ({ page }) => {
+test('the outline survives switching the map style', async ({ page }) => {
   await mockOpenMeteo(page);
   await page.setViewportSize(VIEW);
   await page.goto(`/#lat=${CENTER[1]}&lng=${CENTER[0]}&z=${ZOOM}`, { waitUntil: 'domcontentloaded' });
@@ -121,11 +123,14 @@ test('the hedge survives switching the map style', async ({ page }) => {
   await expectGreenSpace(page);
 
   for (const style of ['Satellite', 'Light']) {
+    const before = await patch(page, outside, 90, 90);
     await page.click('#hc-options-btn');
     await page.getByRole('button', { name: new RegExp(`^${style}`) }).click();
     await page.keyboard.press('Escape');
-    // Wait until the new basemap is up: a spot inside the park changes with the style
-    await page.waitForTimeout(1500);
+    // The new basemap is up once the streets beside the park look different
+    await expect
+      .poll(async () => changedShare(before, await patch(page, outside, 90, 90)), { timeout: 20_000 })
+      .toBeGreaterThan(0.5);
     await expectGreenSpace(page);
   }
 });

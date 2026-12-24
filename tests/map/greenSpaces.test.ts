@@ -6,14 +6,12 @@ import {
   buildGreenSpaceLayers,
   buildGreenSpaceMapData,
   greenSpaceRings,
-  hedgeScales,
-  hedgeThickness,
   nameZoom,
+  outlineWeights,
   outlineZoom,
   pickLabelFont,
   withoutNames,
 } from '../../src/map/greenSpaceLayers';
-import { HEDGE_SHAPES, HEDGE_VARIANTS } from '../../src/map/hedgeArt';
 
 const M_LAT = 1 / 111_320;
 const LAT = 14.6;
@@ -47,7 +45,7 @@ const collection = (...features: GreenSpaceFeature[]): GreenSpaceCollection => (
 describe('green space layers', () => {
   const layers = buildGreenSpaceLayers({ theme: 'light', visible: true, font: ['Noto Sans Bold'] });
 
-  it('never fills a green space: only lines, leaf clumps and names', () => {
+  it('never fills a green space: only lines and names', () => {
     for (const layer of layers) {
       expect(['line', 'symbol']).toContain(layer.type);
       expect(JSON.stringify(layer)).not.toMatch(/fill|pattern/);
@@ -69,81 +67,28 @@ describe('green space layers', () => {
 });
 
 describe('green space map data', () => {
-  it('is the same every time, so the hedge never flickers', () => {
-    const c = collection(place('a', [box(0, 0, 500, 400)], 20));
-    expect(buildGreenSpaceMapData(c)).toEqual(buildGreenSpaceMapData(c));
-  });
-
-  it('keeps every clump on the boundary', () => {
-    const { hedge } = buildGreenSpaceMapData(collection(place('a', [box(0, 0, 500, 400)], 20)));
-    const points = hedge.features.flatMap((f) => f.geometry.coordinates);
-    expect(points.length).toBeGreaterThan(100);
-    for (const [lng, lat] of points) {
-      const x = (lng! - 121) / M_LNG;
-      const y = (lat! - LAT) / M_LAT;
-      const off = Math.min(Math.abs(x), Math.abs(x - 500), Math.abs(y), Math.abs(y - 400));
-      expect(off).toBeLessThan(2);
-      expect(x).toBeGreaterThan(-2);
-      expect(x).toBeLessThan(502);
-    }
-  });
-
-  it('mixes silhouettes and tones', () => {
-    const { hedge } = buildGreenSpaceMapData(collection(place('a', [box(0, 0, 900, 900)], 81)));
-    const variants = new Set(hedge.features.map((f) => f.properties!.v as number));
-    expect(variants.size).toBeGreaterThan(HEDGE_VARIANTS / 2);
-    for (const v of variants) expect(v).toBeLessThan(HEDGE_VARIANTS);
-    expect(new Set(hedge.features.map((f) => f.properties!.shape)).size).toBe(HEDGE_SHAPES);
-  });
-
-  it('packs clumps closely enough to overlap at every zoom from 13 to 17', () => {
-    const { hedge } = buildGreenSpaceMapData(collection(place('a', [box(0, 0, 900, 900)], 81)));
-    for (const zoom of [13, 14, 15, 16, 17]) {
-      const mpp = (40_075_016.686 * Math.cos((LAT * Math.PI) / 180)) / (512 * 2 ** zoom);
-      const thickness = hedgeThickness(zoom, 450, LAT);
-      const covered = hedge.features.reduce(
-        (sum, f) => sum + f.geometry.coordinates.length * (f.properties![`t${zoom}`] as number),
-        0
-      );
-      expect(thickness).toBeGreaterThanOrEqual(8);
-      expect(thickness).toBeLessThanOrEqual(18);
-      // Foliage laid end to end covers the 3.6 km boundary more than once
-      expect((covered * mpp) / 3600).toBeGreaterThan(1.4);
-    }
-  });
-
-  it('never lets the hedge close over a small park or a thin strip', () => {
-    for (const zoom of [13, 14, 15, 16, 17, 18]) {
-      const mpp = (40_075_016.686 * Math.cos((LAT * Math.PI) / 180)) / (512 * 2 ** zoom);
-      // 70 x 70 m park: half width 35 m. 30 m wide strip: about 30 m.
-      expect(hedgeThickness(zoom, 35, LAT) * mpp).toBeLessThan(70 * 0.25);
-      expect(hedgeThickness(zoom, 30, LAT) * mpp).toBeLessThan(30 * 0.5);
-    }
-  });
-
-  it('gives gaps inside a place a plain line, not a hedge', () => {
+  it('draws one line per boundary, lighter and later around gaps inside a place', () => {
     const outer = box(0, 0, 900, 900);
     const hole = box(300, 300, 200, 200);
-    const solid = buildGreenSpaceMapData(collection(place('a', [outer], 81)));
-    const holed = buildGreenSpaceMapData(collection(place('a', [outer, hole], 77)));
-    expect(holed.outlines.features).toHaveLength(2);
-    expect(holed.outlines.features[1]!.properties).toMatchObject({ from: 14, t16: 0 });
-    const inHole = (c: number[]) => (c[0]! - 121) / M_LNG > 200 && (c[0]! - 121) / M_LNG < 700 && (c[1]! - LAT) / M_LAT > 200 && (c[1]! - LAT) / M_LAT < 700;
-    expect(holed.hedge.features.flatMap((f) => f.geometry.coordinates).filter(inHole)).toHaveLength(0);
-    expect(solid.outlines.features).toHaveLength(1);
+    const { features } = buildGreenSpaceMapData(collection(place('a', [outer, hole], 77))).outlines;
+    expect(features.map((f) => f.properties)).toEqual([
+      { id: 'a', from: 10, weight: 1 },
+      { id: 'a', from: 14, weight: 0.6 },
+    ]);
+    expect(features[0]!.geometry.coordinates).toEqual(outer);
   });
 
-  it('thins the hedge of campuses and of gardens inside a park', () => {
-    const scales = hedgeScales([
+  it('thins the line of campuses and of gardens inside a park', () => {
+    const weights = outlineWeights([
       place('campus', [box(0, 0, 3000, 3000)], 900, 'campus'),
       place('oval', [box(100, 100, 400, 400)], 16),
       place('park', [box(5000, 0, 800, 800)], 64),
       place('garden', [box(5100, 100, 100, 100)], 1, 'garden'),
     ]);
-    expect(scales.get('park')).toBe(1);
-    expect(scales.get('oval')).toBe(1);
-    expect(scales.get('campus')).toBeLessThan(1);
-    expect(scales.get('garden')).toBeLessThan(1);
+    expect(weights.get('park')).toBe(1);
+    expect(weights.get('oval')).toBe(1);
+    expect(weights.get('campus')).toBeLessThan(1);
+    expect(weights.get('garden')).toBeLessThan(1);
   });
 
   it('shows big places first, and thin strips later than their area suggests', () => {
@@ -166,11 +111,11 @@ describe('green space map data', () => {
   });
 
   it('handles no data', () => {
-    expect(buildGreenSpaceMapData(null).hedge.features).toEqual([]);
+    expect(buildGreenSpaceMapData(null).outlines.features).toEqual([]);
     expect(greenSpaceRings(null)).toEqual([]);
   });
 
-  it('draws every place in the shipped file and stays a sensible size', () => {
+  it('draws every place in the shipped file', () => {
     const file = join(process.cwd(), 'public/data/metro-manila/green-spaces.geojson');
     const shipped = JSON.parse(readFileSync(file, 'utf8')) as GreenSpaceCollection;
     const data = buildGreenSpaceMapData(shipped);
@@ -179,8 +124,6 @@ describe('green space map data', () => {
       new Set(shipped.features.map((f) => f.properties.name)).size
     );
     expect(greenSpaceRings(shipped)).toHaveLength(data.outlines.features.length);
-    const clumps = data.hedge.features.reduce((sum, f) => sum + f.geometry.coordinates.length, 0);
-    expect(clumps).toBeLessThan(150_000);
   });
 });
 

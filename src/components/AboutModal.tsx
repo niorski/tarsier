@@ -132,9 +132,10 @@ export const AboutModal: React.FC = () => {
               from temperature and humidity.
             </p>
             <p className="m-0">
-              Green spaces are drawn as a bushy green outline with their name. They are never filled
-              with colour, because colour on this map always means heat. The outlines come from
-              Overture Maps, built from OpenStreetMap.
+              Green spaces have a green outline and their name. Zoom in and you also see their trees,
+              as small green shapes. Only some of the trees are drawn, and the ground is never filled
+              in, because the colour underneath always means heat. The outlines come from Overture
+              Maps, built from OpenStreetMap.
             </p>
           </Section>
 

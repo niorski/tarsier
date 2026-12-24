@@ -12,7 +12,7 @@ import {
 import { formatHeatIndex, formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
 import { COPY } from './copy';
 import { GreenSpacesList, GreenSpacesToggle, useGreenSpacesInView } from './GreenSpacesInView';
-import { HedgeMark } from './HedgeMark';
+import { GreenSpaceMark } from './GreenSpaceMark';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
@@ -381,7 +381,7 @@ export const LegendHUD: React.FC = () => {
               className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-black/10 pt-2 dark:border-white/15"
             >
               <span className="flex items-center gap-1.5">
-                <HedgeMark />
+                <GreenSpaceMark />
                 {COPY.legend.natureStrip.parks}
               </span>
               <span className="flex items-center gap-1.5">
