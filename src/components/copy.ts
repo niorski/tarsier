@@ -129,6 +129,13 @@ export const COPY = {
       memorial_park: 'Memorial park',
       campus: 'Campus',
     } satisfies Record<GreenSpaceKind, string>,
+    title: 'Green spaces in view',
+    short: 'Parks',
+    toggle: (n: number) => `Parks and green spaces in view: ${n}`,
+    none: 'No named green spaces in this view.',
+    showAll: (n: number) => `Show all ${n}`,
+    showFewer: 'Show fewer',
+    hint: 'Tap a name to see it on the map.',
   },
   about: {
     button: 'About',
@@ -152,6 +159,8 @@ export const COPY = {
     ariaLabel: 'Details for the pinned place',
     close: 'Close',
     heatIndexLabel: 'Feels like',
+    /** Everyday comparison for a heat index level: always worded as a feeling */
+    comparison: (scene: string) => `Feels a bit like ${scene}.`,
     groundNote: 'Ground and roof temperature, not what you feel.',
     groundRank: (pct: number) => `Ground and roofs here are hotter than ${pct}% of Metro Manila`,
     groundNoData: 'No satellite reading here',

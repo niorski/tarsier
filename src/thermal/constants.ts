@@ -256,6 +256,7 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#86C79A',
     rgb: [134, 199, 154],
     guidance: 'Little heat risk for most people.',
+    comparison: 'a cool January morning',
   },
   {
     id: 'caution',
@@ -266,6 +267,7 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#FDE047',
     rgb: [253, 224, 71],
     guidance: 'Long activity outdoors can tire you out. Drink water often.',
+    comparison: 'sitting at home with only the electric fan on',
   },
   {
     id: 'extreme_caution',
@@ -276,6 +278,7 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#F59E0B',
     rgb: [245, 158, 11],
     guidance: 'Heat cramps and heat exhaustion are possible. Rest in the shade.',
+    comparison: 'waiting for a jeepney at noon',
   },
   {
     id: 'danger',
@@ -286,6 +289,7 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#DC2626',
     rgb: [220, 38, 38],
     guidance: 'Heat cramps and heat exhaustion are likely. Staying active outdoors can lead to heat stroke.',
+    comparison: 'being trapped in a packed jeepney in noon traffic',
   },
   {
     id: 'extreme_danger',
@@ -296,6 +300,7 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#7F1D1D',
     rgb: [127, 29, 29],
     guidance: 'Heat stroke is highly likely. Stay somewhere cool.',
+    comparison: 'being shut in a tin-roofed kitchen, stove on',
   },
 ];
 
