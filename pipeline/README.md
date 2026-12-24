@@ -18,6 +18,7 @@ python osm_raster.py         # buildings, roads, water to 5 m rasters, then 100 
 python worldcover.py         # WorldCover class fractions
 python cities.py             # city outlines (downloads a 94 MB zip once)
 python build.py              # composite, quantise, write manifest.json, land.binz, surface-heat.binz
+python green_spaces.py       # named green spaces from Overture Maps (about 1 minute; set SSL_CERT_FILE behind a proxy)
 python checks.py             # real-world checks and PNG previews (in $TARSIER_WORK)
 ```
 
@@ -36,6 +37,7 @@ north-up and flipped to row 0 = south when written.
 | Buildings, roads, water | OpenStreetMap via OpenFreeMap vector tiles (z14, OpenMapTiles schema) | ODbL, (c) OpenStreetMap contributors |
 | Vegetation, built-up, water | ESA WorldCover 10 m 2021 v200 | CC BY 4.0 |
 | Surface heat | Landsat 8 Collection 1 Level-1, path 116 row 050, band 10 (plus 4, 5, BQA), Google Cloud public bucket `gcp-public-data-landsat` | USGS, public domain |
+| Named green spaces | Overture Maps 2026-12-16.0, base theme `land_use` and `land` (all rows used come from OpenStreetMap) | ODbL, (c) OpenStreetMap contributors |
 | City outlines | `faeldon/philippines-json-maps` release `geojson-hires` (PSGC 2026-3q). Repo is MIT; its boundaries come from OCHA COD-AB by NAMRIA and PSA | MIT for the repo; boundaries CC BY-IGO: credit NAMRIA and PSA through OCHA COD-AB |
 
 ## Method
@@ -88,6 +90,15 @@ cells that are cooler than this cell. **It is a rank on purpose, not a temperatu
 
 Retained scenes: 2013-04-25, 2015-03-30, 2015-05-01, 2016-04-17, 2016-05-03, 2018-03-06, 2018-05-09,
 2019-03-25, 2019-04-26, 2021-05-01, 2021-05-17 (pass at about 10:16 local time).
+
+### Named green spaces (`green-spaces.geojson`)
+`green_spaces.py` keeps named parks, gardens, woodland, golf courses and cemeteries of 0.45 ha or
+more that are at least half inside the 17 cities, plus a hand-picked list of campuses and clubs that
+are green on the ground. Pieces with one name within 600 m become one place; shapes are simplified by
+3 m, and parts and holes under 0.2 ha are dropped. The exclusion lists in the script record what was
+removed after comparing outlines with satellite imagery (compounds, mall roofs, paved or bare lots,
+strips too narrow to draw, cemeteries packed with tombs); re-check them when changing the release.
+Outlines are only as accurate and complete as OpenStreetMap.
 
 ## Limits (read before trusting numbers)
 
