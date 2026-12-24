@@ -54,11 +54,12 @@ export const SourcesSection: React.FC = () => (
       <Item title="Trees in the green spaces">
         <p className="m-0">
           Positions and heights are estimated from the{' '}
-          <Ext href="https://registry.opendata.aws/dataforgood-fb-forests/">
+          <Ext href="https://registry.opendata.aws/dataforgood-fb-forestsv2/">
             canopy height maps by Meta and the World Resources Institute
           </Ext>{' '}
-          (CC BY 4.0), which a computer model made from satellite photos taken on different dates. Not
-          every tree is drawn, and some may have been cut or planted since.
+          (CC BY 4.0, source imagery © 2016 Vantor). A computer model made them from satellite photos, for
+          Metro Manila taken in 2018 and 2019. Not every tree is drawn, and some may have been cut or
+          planted since.
         </p>
       </Item>
       <Item title="Trees, grass, pavement and water">

@@ -124,7 +124,7 @@ after it.
 * The huge forest (La Mesa) is a sparse sample on its own budget; little parks are planted tighter.
 * Buildings (OpenStreetMap footprints, grown 2.5 m) and mapped water are left out, except the
   mangroves of the Las Pinas-Paranaque wetland. Buildings missing from OpenStreetMap can carry trees.
-* The canopy images date from 2018-2019. Places cleared or rebuilt since (Southlinks, part of the
+* The canopy images date from 2018-2019. Places cleared or rebuilt since (such as part of the
   Quezon Memorial Circle) still show the trees they had.
 
 ## Limits (read before trusting numbers)

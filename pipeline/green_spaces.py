@@ -72,7 +72,7 @@ EXCLUDE = {
     'Bridgetowne Obstacle Park', 'Central Park', 'Metropark Mini Park', 'Parang Plaza',
     'Glorieta Park', 'Pugad Lawin Shrine and Leisure Park', 'Paoville Park',
     'Hillsborough Aqua Park', 'Museo Pambata', 'Crocodile Park Manila', 'Malabon Zoo',
-    'Las Piñas Golf Range', 'Manila Baywalk', 'Terrace Gardens',
+    'Las Piñas Golf Range', 'Manila Baywalk', 'Terrace Gardens', 'Southlinks Golf Club',
     # Strips too narrow to outline
     'Green Corridor', 'Spectrum Linear Park', 'T.S. Cruz Alley Park',
     'Tripa de Gallina Linear Park', 'Guadalupe Linear Park',
