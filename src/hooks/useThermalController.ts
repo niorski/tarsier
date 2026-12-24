@@ -131,6 +131,7 @@ export function useThermalController(
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
   const opacity = useMapStore((s) => s.opacity);
+  const buildingTransparency = useMapStore((s) => s.buildingTransparency);
   const tempUnit = useMapStore((s) => s.tempUnit);
   const showContours = useMapStore((s) => s.showContours);
   const showUncertaintyHatch = useMapStore((s) => s.showUncertaintyHatch);
@@ -1221,6 +1222,11 @@ export function useThermalController(
     adapterRef.current?.set3DMode(is3D);
     pushFrameToAdapter(hourIndex);
   }, [isReady, is3D]);
+
+  useEffect(() => {
+    if (!isReady) return;
+    adapterRef.current?.setBuildingTransparency(buildingTransparency);
+  }, [isReady, mountVersion, buildingTransparency]);
 
   useEffect(() => {
     if (!isReady) return;

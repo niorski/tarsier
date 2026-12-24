@@ -155,6 +155,8 @@ export const COPY = {
     bands: 'Colour bands',
     opacity: 'Colour strength',
     threeD: '3D buildings',
+    buildingTransparency: 'Building transparency',
+    solid: 'Solid',
     solidTreesHint:
       '3D buildings also shows trees in 3D. They are for representation only and do not reflect the actual existing vegetation.',
     terrain: '3D terrain',

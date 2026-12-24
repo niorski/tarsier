@@ -209,3 +209,54 @@ test('trees stand up with 3D buildings, also on 3D terrain, with a disclaimer', 
   await page.click('#hc-3d-btn');
   await expect(note).toHaveCount(0);
 });
+
+test('buildings are solid until made see-through, and then show the 3D trees behind them', async ({ page }) => {
+  const counters = await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  await page.goto('/#lat=14.5822&lng=120.9785&z=17', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const slider = page.locator('#hc-building-transparency');
+  const set = async (value: string) => {
+    await page.click('#hc-options-btn');
+    await slider.fill(value);
+    await page.keyboard.press('Escape');
+  };
+  await page.click('#hc-options-btn');
+  await expect(slider).toHaveCount(0);
+  await page.click('#hc-3d-btn');
+  await expect(slider).toHaveValue('0');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Solid');
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', '10%');
+  await slider.fill('0');
+  await page.keyboard.press('Escape');
+
+  // A building on yellow (warm) ground with a tree behind it, at the edge of Rizal Park. Only the tree
+  // standing behind it can turn this spot green: its flat shadow is too faint, and no outline runs there.
+  const spot = () => patch(page, { x: 545, y: 495 }, 30, 30);
+  const green = async () => greenShare(await spot());
+  const solid = async () => {
+    const rgb = await spot();
+    let grey = 0;
+    for (let k = 0; k < rgb.length; k += 3) if (rgb[k + 2]! >= rgb[k]! && rgb[k + 1]! - rgb[k]! < 18) grey++;
+    return grey / (rgb.length / 3);
+  };
+  await expect.poll(solid, { timeout: 20_000 }).toBeGreaterThan(0.97);
+  await page.waitForTimeout(1000);
+  const requests = counters.forecastRequests;
+  await set('0.8');
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.5);
+  expect(counters.forecastRequests).toBe(requests);
+
+  // Kept through a style switch
+  await page.click('#hc-options-btn');
+  await page.getByRole('button', { name: /^Detailed/ }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.5);
+
+  await set('0');
+  // This style draws a small place icon on part of the spot
+  await expect.poll(solid, { timeout: 20_000 }).toBeGreaterThan(0.8);
+});

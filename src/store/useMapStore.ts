@@ -143,6 +143,8 @@ export interface MapStoreState {
   // Map appearance & 3D
   theme: MapTheme;
   is3D: boolean;
+  /** 0 = solid 3D buildings that hide what stands behind them, up to 0.8 */
+  buildingTransparency: number;
   terrainEnabled: boolean;
 
   // Layer & rendering
@@ -225,6 +227,7 @@ export interface MapStoreState {
   // Actions
   setTheme: (theme: MapTheme) => void;
   set3D: (enabled: boolean) => void;
+  setBuildingTransparency: (transparency: number) => void;
   setTerrainEnabled: (enabled: boolean) => void;
   setMapView: (view: MapView) => void;
   setShowCityOutlines: (show: boolean) => void;
@@ -286,6 +289,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   theme: hashInit.theme ?? 'light',
   is3D: hashInit.is3D ?? false,
+  buildingTransparency: 0,
   terrainEnabled: false,
 
   mapView: hashInit.mapView ?? 'feels_like',
@@ -346,6 +350,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   setTheme: (theme) => set({ theme }),
   set3D: (is3D) => set({ is3D }),
+  setBuildingTransparency: (buildingTransparency) => set({ buildingTransparency }),
   setTerrainEnabled: (terrainEnabled) => set({ terrainEnabled }),
   setMapView: (mapView) => set({ mapView }),
   setShowCityOutlines: (showCityOutlines) => set({ showCityOutlines }),

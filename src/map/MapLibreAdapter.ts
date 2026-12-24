@@ -135,6 +135,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   private unmounted = false;
 
   private is3D = false;
+  private buildingTransparency = 0;
   private terrainEnabled = false;
   private naturalFeaturesVisible = true;
   private sunAzimuth = 165;
@@ -544,6 +545,14 @@ export class MapLibreAdapter implements BasemapAdapter {
     this.syncSolidTrees();
   }
 
+  setBuildingTransparency(transparency: number): void {
+    const restack = transparency > 0 !== this.buildingTransparency > 0;
+    this.buildingTransparency = transparency;
+    if (!this.map?.getLayer(BUILDING_3D_LAYER_ID)) return;
+    this.map.setPaintProperty(BUILDING_3D_LAYER_ID, 'fill-extrusion-opacity', 1 - transparency);
+    if (restack) this.enforceLayerOrder(this.map);
+  }
+
   setTerrainEnabled(enabled: boolean): void {
     this.terrainEnabled = enabled;
     this.syncTerrain();
@@ -657,6 +666,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         if (map.getLayer(spec.id)) continue;
         map.addLayer(spec, spec.id === GREEN_NAME_LAYER_ID ? firstPlaceLayerId : aboveGreen);
       }
+      if (this.buildingTransparency > 0) this.enforceLayerOrder(map);
       this.syncBasemapParkNames();
     } catch (err) {
       console.warn('[Tarsier] Optional green space layers skipped:', err);
@@ -1118,7 +1128,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional shadow layer skipped:', err);
     }
 
-    // 5. Opaque 3D Extruded Buildings (fill-extrusion-opacity=1 skips offscreen FBO pass!)
+    // 5. 3D buildings, solid unless the user asks to see through them (opacity 1 is drawn in one pass, not two)
     try {
       let buildingSourceId: string | null = null;
       let buildingSourceLayer = 'building';
@@ -1184,7 +1194,7 @@ export class MapLibreAdapter implements BasemapAdapter {
                   ],
               'fill-extrusion-height': heightExpr as unknown as number,
               'fill-extrusion-base': baseExpr as unknown as number,
-              'fill-extrusion-opacity': 1,
+              'fill-extrusion-opacity': 1 - this.buildingTransparency,
             },
           },
           firstLabelLayerId
@@ -1255,8 +1265,10 @@ export class MapLibreAdapter implements BasemapAdapter {
   /**
    * Bottom to top: basemap, hillshade, heat field (regional + fine), natural features, contours,
    * shadows, city outlines, trees and outlines of green spaces, 3D buildings (so they hide what stands
-   * behind them), then the basemap's own text labels. A style switch can leave our layers underneath
+   * behind them), 3D trees, then the basemap's own text labels. A style switch can leave our layers underneath
    * the new basemap (e.g. satellite imagery), so re-stack them every time.
+   *
+   * Even a see-through building blocks 3D trees drawn after it, so those then go first.
    */
   private enforceLayerOrder(map: MapLibreMap): void {
     try {
@@ -1271,8 +1283,9 @@ export class MapLibreAdapter implements BasemapAdapter {
         CITY_LINE_LAYER_ID,
         this.treeLayer.id,
         ...GREEN_OUTLINE_LAYER_IDS,
-        BUILDING_3D_LAYER_ID,
-        this.solidTreeLayer.id,
+        ...(this.buildingTransparency > 0
+          ? [this.solidTreeLayer.id, BUILDING_3D_LAYER_ID]
+          : [BUILDING_3D_LAYER_ID, this.solidTreeLayer.id]),
         CONTOUR_LABEL_LAYER_ID,
       ];
       for (const id of stack) {

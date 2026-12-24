@@ -143,7 +143,8 @@ export const AboutModal: React.FC = () => {
               With 3D buildings on, the trees stand up too. <strong>They are for representation only
               and do not reflect the actual existing vegetation.</strong> Where they stand, how tall
               and how wide they are follows a canopy height map from satellite pictures. The shapes,
-              such as palms or round crowns, are chosen for variety.
+              such as palms or round crowns, are chosen for variety. Buildings hide the trees behind
+              them. To see through, raise <strong>Building transparency</strong> in Options.
             </p>
           </Section>
 

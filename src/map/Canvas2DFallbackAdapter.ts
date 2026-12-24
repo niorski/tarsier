@@ -334,6 +334,10 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     // 2D Canvas compatibility mode does not support tilted WebGL extrusions
   }
 
+  setBuildingTransparency(_transparency: number): void {
+    // No 3D buildings in 2D Canvas compatibility mode
+  }
+
   setTerrainEnabled(_enabled: boolean): void {
     // 2D Canvas compatibility mode does not support 3D DEM terrain mesh
   }
