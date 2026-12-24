@@ -141,25 +141,22 @@ export const AboutModal: React.FC = () => {
           <Section id={TOC.levels.id} title={TOC.levels.title}>
             <p className="m-0">The colours follow five heat levels:</p>
             <ul className="m-0 list-none space-y-2 p-0">
-              {HEAT_INDEX_LEVELS.map((level) => {
-                const comparison: unknown = (level as { comparison?: unknown }).comparison;
-                return (
-                  <li key={level.id} className="flex items-start gap-2">
-                    <span
-                      aria-hidden="true"
-                      className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded border border-black/30"
-                      style={{ backgroundColor: level.hex }}
-                    />
-                    <span>
-                      <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}):{' '}
-                      {level.guidance}
-                      {typeof comparison === 'string' && (
-                        <span className={`block text-xs ${MUTED}`}>{comparison}</span>
-                      )}
+              {HEAT_INDEX_LEVELS.map((level) => (
+                <li key={level.id} className="flex items-start gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded border border-black/30"
+                    style={{ backgroundColor: level.hex }}
+                  />
+                  <span>
+                    <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}):{' '}
+                    {level.guidance}
+                    <span className={`block text-xs italic ${MUTED}`}>
+                      {COPY.card.comparison(level.comparison)}
                     </span>
-                  </li>
-                );
-              })}
+                  </span>
+                </li>
+              ))}
             </ul>
             <p className="m-0">
               These numbers are for the shade. In direct sun it can feel hotter still.
