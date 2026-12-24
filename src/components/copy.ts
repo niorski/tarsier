@@ -53,6 +53,14 @@ export const COPY = {
     cool: 'Cooler ground',
     hot: 'Hotter ground',
   },
+  /** The line under the colours: one spot of the map in everyday words */
+  keySpot: {
+    middle: 'Map centre',
+    pointer: 'This spot',
+    text: (temp: string, object: string) => `${temp}, feels like ${object}`,
+    listTitle: 'What each temperature feels like',
+    listNote: 'Everyday comparisons to help you picture the heat, not measurements.',
+  },
   status: {
     loading: 'Loading neighbourhood detail…',
     error: 'Neighbourhood detail could not load. Showing the regional forecast.',
@@ -159,8 +167,8 @@ export const COPY = {
     ariaLabel: 'Details for the pinned place',
     close: 'Close',
     heatIndexLabel: 'Feels like',
-    /** Everyday comparison for a heat index level: always worded as a feeling */
-    comparison: (scene: string) => `Feels a bit like ${scene}.`,
+    /** Everyday object for a heat index value: always worded as a feeling */
+    comparison: (object: string) => `Feels like ${object}.`,
     groundNote: 'Ground and roof temperature, not what you feel.',
     groundRank: (pct: number) => `Ground and roofs here are hotter than ${pct}% of Metro Manila`,
     groundNoData: 'No satellite reading here',

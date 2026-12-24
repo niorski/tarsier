@@ -198,6 +198,8 @@ export interface MapStoreState {
 
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
+  /** What the map shows at its centre, for the line under the key */
+  centerReadout: HoverReadout | null;
   /** Small readout left by a tap; it is not a pin. `readout` is null where there is no data. */
   peek: { lngLat: [number, number]; point: [number, number]; readout: HoverReadout | null } | null;
   /** The next tap drops the pin */
@@ -313,6 +315,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   toast: null,
 
   hoverReadout: null,
+  centerReadout: null,
   peek: null,
   isPlacingPin: false,
   pinRequest: null,

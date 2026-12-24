@@ -4,6 +4,7 @@ import { useMapStore } from '../store/useMapStore';
 import { buildLegendGradientCSS, COMFORTABLE_FROM_C, heatLevelColors, normalizeMetricValue } from '../thermal/colormaps';
 import {
   classifyHeatIndex,
+  comparisonFor,
   HEAT_INDEX_LEVELS,
   METRIC_METADATA,
   scalarMetadata,
@@ -11,6 +12,7 @@ import {
 } from '../thermal/constants';
 import { formatHeatIndex, formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
 import { COPY } from './copy';
+import { FeelsLikeList } from './FeelsLikeList';
 import { GreenSpacesList, GreenSpacesToggle, useGreenSpacesInView } from './GreenSpacesInView';
 import { GreenSpaceMark } from './GreenSpaceMark';
 
@@ -56,6 +58,7 @@ export const LegendHUD: React.FC = () => {
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
   const tempUnit = useMapStore((s) => s.tempUnit);
   const hoverReadout = useMapStore((s) => s.hoverReadout);
+  const centerReadout = useMapStore((s) => s.centerReadout);
   const weatherDataStatus = useMapStore((s) => s.weatherDataStatus);
   const weatherFetchedAtMs = useMapStore((s) => s.weatherFetchedAtMs);
   const fineStatus = useMapStore((s) => s.fineStatus);
@@ -76,6 +79,9 @@ export const LegendHUD: React.FC = () => {
 
   const hoverValue = hoverReadout !== null && Number.isFinite(hoverReadout.value) ? hoverReadout.value : null;
   const hoverLevel = isLevels && hoverValue !== null ? classifyHeatIndex(hoverValue) : null;
+  // One spot in everyday words: under the pointer, or else the middle of the map
+  const spotValue = isLevels ? (hoverValue ?? centerReadout?.value ?? NaN) : NaN;
+  const spotObject = comparisonFor(spotValue);
   // Ground heat is a 0-100 rank, never degrees
   const needleText =
     hoverValue !== null
@@ -225,6 +231,16 @@ export const LegendHUD: React.FC = () => {
                 );
               })}
             </ol>
+            {spotObject && (
+              <p id="hc-key-spot" className="m-0 mt-1 text-center text-xs leading-snug">
+                <span className="text-[var(--hc-text-muted)]">
+                  {hoverValue !== null ? COPY.keySpot.pointer : COPY.keySpot.middle}:
+                </span>{' '}
+                <span className="font-semibold">
+                  {COPY.keySpot.text(formatHeatIndex(spotValue, tempUnit), spotObject)}
+                </span>
+              </p>
+            )}
           </div>
         ) : (
           <div className="relative mt-0.5 [@media(hover:hover)]:pt-6">
@@ -365,14 +381,12 @@ export const LegendHUD: React.FC = () => {
                 {HEAT_INDEX_LEVELS.map((level) => (
                   <li key={level.id}>
                     <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}): {level.guidance}
-                    <span className="block text-[var(--hc-text-muted)] italic">
-                      {COPY.card.comparison(level.comparison)}
-                    </span>
                   </li>
                 ))}
               </ul>
             )}
             {isLevels && <p className="m-0">{COPY.legend.levelsSource}</p>}
+            {isLevels && <FeelsLikeList id="hc-legend-objects" tempUnit={tempUnit} />}
             {!isGround && fineStatus === 'ready' && (
               <p className="m-0 md:hidden">{COPY.legend.neighbourhoodEstimate}</p>
             )}

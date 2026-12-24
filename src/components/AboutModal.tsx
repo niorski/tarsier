@@ -6,6 +6,7 @@ import { formatHeatLevelRange } from '../utils/format';
 import { MUTED, Section } from './about/parts';
 import { SourcesSection } from './about/SourcesSection';
 import { UtciSection } from './about/UtciSection';
+import { FeelsLikeList } from './FeelsLikeList';
 import { COPY } from './copy';
 import { TarsierMark } from './TarsierMark';
 
@@ -152,13 +153,11 @@ export const AboutModal: React.FC = () => {
                   <span>
                     <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}):{' '}
                     {level.guidance}
-                    <span className={`block text-xs italic ${MUTED}`}>
-                      {COPY.card.comparison(level.comparison)}
-                    </span>
                   </span>
                 </li>
               ))}
             </ul>
+            <FeelsLikeList id="hc-about-objects" tempUnit={tempUnit} />
             <p className="m-0">
               These numbers are for the shade. In direct sun it can feel hotter still.
             </p>

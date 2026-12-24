@@ -200,6 +200,11 @@ export interface HeatIndexLevel {
   hex: string;
   rgb: readonly [number, number, number];
   guidance: string;
-  /** Everyday Manila scene the level feels a bit like: a feeling, not a measurement */
-  comparison: string;
+}
+
+/** An everyday object that stands for a few degrees of heat index */
+export interface HeatComparison {
+  minC: number;
+  maxC: number;
+  object: string;
 }

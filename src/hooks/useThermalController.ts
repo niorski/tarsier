@@ -271,6 +271,12 @@ export function useThermalController(
     if (lastPointerInfoRef.current) updateHoverFromPointer(lastPointerInfoRef.current);
     const { peek, setPeek } = useMapStore.getState();
     if (peek) setPeek({ ...peek, readout: readMapAt(peek) });
+    refreshCenter();
+  }
+
+  function refreshCenter() {
+    const { viewportCenter } = useMapStore.getState();
+    useMapStore.setState({ centerReadout: readMapAt({ lngLat: viewportCenter, point: [0, 0] }) });
   }
 
   // 1. Initialize dedicated Thermal Web Worker with automatic main-thread fallback
@@ -792,6 +798,7 @@ export function useThermalController(
 
     const unsubSettled = adapter.onViewportSettled((vp) => {
       useMapStore.getState().setViewportInfo(vp.center, vp.zoom);
+      refreshCenter();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(() => {
         fetchAndComputeForViewport(vp);

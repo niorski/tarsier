@@ -17,7 +17,7 @@ import {
 import { useMapStore } from '../store/useMapStore';
 import { computeGoingOutAdvice } from '../thermal/advisory';
 import { scalarColor } from '../thermal/colormaps';
-import { classifyHeatIndex, describeUTCI } from '../thermal/constants';
+import { classifyHeatIndex, comparisonFor, describeUTCI } from '../thermal/constants';
 import type { ActivityRating, HourlyThermalPoint } from '../thermal/types';
 import {
   convertTempFromC,
@@ -178,6 +178,7 @@ const PlaceCard: React.FC = () => {
   const isGround = mapView === 'surface_heat';
   const utciCat = describeUTCI(pt.utciC);
   const level = classifyHeatIndex(pt.heatIndexC);
+  const comparison = comparisonFor(pt.heatIndexC);
   const place = inspected.cityName ?? inspected.name;
   const subPlace = inspected.cityName && inspected.name !== inspected.cityName ? inspected.name : null;
   // With the heat island effect off, the number on the card has no neighbourhood part to explain
@@ -300,9 +301,9 @@ const PlaceCard: React.FC = () => {
             </div>
 
             {bigNote && <p className="m-0 mt-2 text-sm leading-snug">{bigNote}</p>}
-            {!isGround && activeMetric === 'heat_index' && level && (
+            {!isGround && activeMetric === 'heat_index' && comparison && (
               <p id="hc-card-comparison" className="m-0 mt-1 text-sm leading-snug text-[var(--hc-text-muted)] italic">
-                {COPY.card.comparison(level.comparison)}
+                {COPY.card.comparison(comparison)}
               </p>
             )}
 
@@ -650,7 +651,7 @@ export const InspectorCard: React.FC = () => {
           : COPY.card.groundRank(Math.round(rank))
         : pt && level
         ? `${COPY.card.heatIndexLabel} ${formatHeatIndex(pt.heatIndexC, tempUnit)}, ${level.label}. ${level.guidance}${
-            activeMetric === 'heat_index' ? ` ${COPY.card.comparison(level.comparison)}` : ''
+            activeMetric === 'heat_index' ? ` ${COPY.card.comparison(comparisonFor(pt.heatIndexC) ?? '')}` : ''
           }`
         : COPY.card.noValue;
     setSpoken(`${at.cityName ?? at.name}. ${value}`);
