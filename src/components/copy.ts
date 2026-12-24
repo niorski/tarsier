@@ -3,6 +3,7 @@
  * version can be added later by swapping this one file. Plain, short English: no UTCI, MRT,
  * UHI or NWP on the first two levels.
  */
+import type { GreenSpaceKind } from '../map/BasemapAdapter';
 import type { FineReasonCode } from '../thermal/fineTypes';
 
 export const COPY = {
@@ -117,6 +118,20 @@ export const COPY = {
     here: 'Pin here',
     readoutLabel: 'Heat at the spot you tapped',
     noValue: 'No data here',
+  },
+  /** Everyday comparisons and the list of green spaces */
+  greenSpaces: {
+    kinds: {
+      park: 'Park',
+      garden: 'Garden',
+      woodland: 'Woodland',
+      golf_course: 'Golf course',
+      memorial_park: 'Memorial park',
+      campus: 'Campus',
+    } satisfies Record<GreenSpaceKind, string>,
+  },
+  about: {
+    button: 'About',
   },
   card: {
     ariaLabel: 'Details for the pinned place',

@@ -1,4 +1,4 @@
-import type { CityBoundaryCollection } from '../map/BasemapAdapter';
+import type { CityBoundaryCollection, GreenSpaceCollection } from '../map/BasemapAdapter';
 import type { FineGridSpec, FineLandGrid, SurfaceHeatGrid } from '../thermal/fineTypes';
 
 /** Describes the files in public/data/metro-manila/, written by pipeline/. */
@@ -20,6 +20,7 @@ export interface MetroManilaManifest extends FineGridSpec {
     sources: string[];
   };
   cities: { file: string; sources: string[] };
+  greenSpaces: { file: string; sources: string[] };
 }
 
 export type SurfaceHeatInfo = Pick<
@@ -34,6 +35,8 @@ export interface MetroManilaData {
   land: FineLandGrid;
   surfaceHeat: SurfaceHeatGrid;
   cities: CityBoundaryCollection;
+  /** null when the file could not load: the heat map works without it */
+  greenSpaces: GreenSpaceCollection | null;
 }
 
 /** Outer edge of the area the neighbourhood data covers; the manifest must stay inside it. */
@@ -124,16 +127,20 @@ export function loadMetroManila(
 ): Promise<MetroManilaData> {
   pending ??= (async () => {
     const manifest = (await (await fetchOk(`${baseUrl}manifest.json`)).json()) as MetroManilaManifest;
-    const [land, heat, cities] = await Promise.all([
+    const [land, heat, cities, greenSpaces] = await Promise.all([
       fetchGzipped(baseUrl + manifest.land.file),
       fetchGzipped(baseUrl + manifest.surfaceHeat.file),
       fetchOk(baseUrl + manifest.cities.file).then((r) => r.json() as Promise<CityBoundaryCollection>),
+      fetchOk(baseUrl + manifest.greenSpaces.file)
+        .then((r) => r.json() as Promise<GreenSpaceCollection>)
+        .catch(() => null),
     ]);
     return {
       manifest,
       land: decodeLand(manifest, land),
       surfaceHeat: decodeSurfaceHeat(manifest, heat),
       cities,
+      greenSpaces,
     };
   })().catch((err: unknown) => {
     pending = null;

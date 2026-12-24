@@ -33,6 +33,36 @@ export interface ThermalGridOverlayInput {
   showUncertaintyHatch: boolean;
 }
 
+export type GreenSpaceKind =
+  | 'park'
+  | 'garden'
+  | 'woodland'
+  | 'golf_course'
+  | 'memorial_park'
+  | 'campus';
+
+/** One named green space. Every feature has a real name; unnamed places are left out of the data. */
+export interface GreenSpaceFeature {
+  type: 'Feature';
+  properties: {
+    id: string;
+    name: string;
+    kind: GreenSpaceKind;
+    areaHa: number;
+    /** A point inside the shape, for its name */
+    labelPoint: [number, number];
+  };
+  geometry:
+    | { type: 'Polygon'; coordinates: number[][][] }
+    | { type: 'MultiPolygon'; coordinates: number[][][][] };
+}
+
+/** Sorted by area, largest first. */
+export interface GreenSpaceCollection {
+  type: 'FeatureCollection';
+  features: GreenSpaceFeature[];
+}
+
 export interface CityBoundaryCollection {
   type: 'FeatureCollection';
   features: Array<{
@@ -80,6 +110,8 @@ export interface BasemapAdapter {
   setFineOverlay(input: ThermalGridOverlayInput | null): void;
   /** City (LGU) outlines, drawn over the heat field and under labels. */
   setCityBoundaries(geojson: CityBoundaryCollection | null, theme: MapTheme): void;
+  /** Named green spaces of Metro Manila: outline and name only, never a fill. */
+  setGreenSpaces(collection: GreenSpaceCollection | null): void;
   setNaturalFeaturesVisible(visible: boolean): void;
   setContours(geojson: ContourCollection | null, theme: MapTheme): void;
   setBuildingShadows(geojson: { type: 'FeatureCollection'; features: unknown[] } | null): void;

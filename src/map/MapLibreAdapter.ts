@@ -20,6 +20,7 @@ import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 import type {
   BasemapAdapter,
   CityBoundaryCollection,
+  GreenSpaceCollection,
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
@@ -137,6 +138,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   private settledCbs = new Set<(bounds: ViewportBounds) => void>();
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
+  private latestGreenSpaces: GreenSpaceCollection | null = null;
   private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
   private viewChangeCbs = new Set<() => void>();
 
@@ -580,6 +582,11 @@ export class MapLibreAdapter implements BasemapAdapter {
     if (map.getLayer(CITY_LINE_LAYER_ID)) {
       map.setPaintProperty(CITY_LINE_LAYER_ID, 'line-color', style.line);
     }
+  }
+
+  setGreenSpaces(collection: GreenSpaceCollection | null): void {
+    if (collection === this.latestGreenSpaces) return;
+    this.latestGreenSpaces = collection;
   }
 
   setNaturalFeaturesVisible(visible: boolean): void {

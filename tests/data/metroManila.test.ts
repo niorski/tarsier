@@ -21,6 +21,7 @@ const manifest: MetroManilaManifest = {
     localTime: '10:17',
     sources: [],
   },
+  greenSpaces: { file: 'green-spaces.geojson', sources: [] },
   cities: { file: 'cities.geojson', sources: [] },
 };
 

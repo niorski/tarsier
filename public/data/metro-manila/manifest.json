@@ -30,5 +30,11 @@
   "sources": [
    "faeldon/philippines-json-maps (MIT) from OCHA COD-AB, NAMRIA and PSA (CC BY-IGO), PSGC 2026-3q"
   ]
+ },
+ "greenSpaces": {
+  "file": "green-spaces.geojson",
+  "sources": [
+   "Overture Maps 2026-12-16.0 base theme, land_use and land (ODbL), from OpenStreetMap contributors"
+  ]
  }
 }

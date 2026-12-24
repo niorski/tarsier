@@ -11,6 +11,7 @@ import type { UrbanMorphologyGridPayload } from '../thermal/workerTypes';
 import type {
   BasemapAdapter,
   CityBoundaryCollection,
+  GreenSpaceCollection,
   MapPin,
   MapTheme,
   ThermalGridOverlayInput,
@@ -160,6 +161,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private settledCbs = new Set<(bounds: ViewportBounds) => void>();
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
+  private latestGreenSpaces: GreenSpaceCollection | null = null;
   private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
   private viewChangeCbs = new Set<() => void>();
 
@@ -392,6 +394,12 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
       }
       return { pts: ring, bbox: [w, s, e, n] as [number, number, number, number] };
     });
+    this.scheduleRender();
+  }
+
+  setGreenSpaces(collection: GreenSpaceCollection | null): void {
+    if (collection === this.latestGreenSpaces) return;
+    this.latestGreenSpaces = collection;
     this.scheduleRender();
   }
 

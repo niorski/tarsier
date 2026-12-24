@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { SurfaceHeatInfo } from '../data/metroManila';
-import type { MapTheme } from '../map/BasemapAdapter';
+import type { GreenSpaceCollection, MapTheme } from '../map/BasemapAdapter';
 import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
   ColorRenderMode,
@@ -206,6 +206,7 @@ export interface MapStoreState {
   inspectorTab: 'going_out' | 'uhi';
   compareLocations: SavedCompareLocation[];
   isCompareOpen: boolean;
+  greenSpaces: GreenSpaceCollection | null;
   isAboutOpen: boolean;
 
   // Actions
@@ -317,6 +318,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   inspectorTab: 'going_out',
   compareLocations: [],
   isCompareOpen: false,
+  greenSpaces: null,
   isAboutOpen:
     typeof window !== 'undefined' && window.location.hash.replace(/^#/, '') === 'about',
 
