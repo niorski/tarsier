@@ -18,6 +18,8 @@ import type {
   ViewportBounds,
 } from './BasemapAdapter';
 import { CITY_CASING_EXTRA_PX, cityLineWidth, cityOutlineStyle, cityRings } from './cityOutline';
+import { greenSpaceRings } from './greenSpaceLayers';
+import { HEDGE_EDGE, HEDGE_LINE } from './hedgeArt';
 import { fineFieldToRGBA, isValidFineField, samePackedInput } from './fineField';
 import { isDarkMapTheme } from './styles';
 
@@ -112,6 +114,25 @@ function baseLayerMaxZoom(theme: MapTheme): number {
  * uniform-Mercator interpolated scalar thermal fields, isoline contours,
  * label-only tiles strictly ABOVE the heatmap, and interactive pins.
  */
+interface BoxedRing {
+  pts: number[][];
+  bbox: [number, number, number, number];
+}
+
+function boxedRing(pts: number[][]): BoxedRing {
+  let w = Infinity;
+  let s = Infinity;
+  let e = -Infinity;
+  let n = -Infinity;
+  for (const [lng, lat] of pts) {
+    if (lng! < w) w = lng!;
+    if (lng! > e) e = lng!;
+    if (lat! < s) s = lat!;
+    if (lat! > n) n = lat!;
+  }
+  return { pts, bbox: [w, s, e, n] };
+}
+
 export class Canvas2DFallbackAdapter implements BasemapAdapter {
   readonly providerId = 'canvas2d' as const;
 
@@ -137,7 +158,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private fineImage: ImageData | null = null;
   /** Viewport-sized scratch canvas, only allocated when regional and fine fields overlap */
   private blendCanvas: HTMLCanvasElement | null = null;
-  private cityRingList: Array<{ pts: number[][]; bbox: [number, number, number, number] }> = [];
+  private cityRingList: BoxedRing[] = [];
   private latestContours: ContourCollection | null = null;
   private currentPins: MapPin[] = [];
 
@@ -162,6 +183,8 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
   private latestGreenSpaces: GreenSpaceCollection | null = null;
+  private greenRingList: Array<BoxedRing & { from: number }> = [];
+  private naturalFeaturesVisible = true;
   private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
   private viewChangeCbs = new Set<() => void>();
 
@@ -381,30 +404,22 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   }
 
   setCityBoundaries(geojson: CityBoundaryCollection | null, _theme: MapTheme): void {
-    this.cityRingList = cityRings(geojson).map((ring) => {
-      let w = Infinity;
-      let s = Infinity;
-      let e = -Infinity;
-      let n = -Infinity;
-      for (const [lng, lat] of ring) {
-        if (lng! < w) w = lng!;
-        if (lng! > e) e = lng!;
-        if (lat! < s) s = lat!;
-        if (lat! > n) n = lat!;
-      }
-      return { pts: ring, bbox: [w, s, e, n] as [number, number, number, number] };
-    });
+    this.cityRingList = cityRings(geojson).map(boxedRing);
     this.scheduleRender();
   }
 
   setGreenSpaces(collection: GreenSpaceCollection | null): void {
     if (collection === this.latestGreenSpaces) return;
     this.latestGreenSpaces = collection;
+    this.greenRingList = greenSpaceRings(collection).map((r) => ({ ...boxedRing(r.pts), from: r.from }));
     this.scheduleRender();
   }
 
-  setNaturalFeaturesVisible(_visible: boolean): void {
-    // Keyless Esri split raster tiles bake parks & water directly into the base map
+  setNaturalFeaturesVisible(visible: boolean): void {
+    // Water is baked into the keyless Esri raster tiles; only the green outlines can be switched
+    if (visible === this.naturalFeaturesVisible) return;
+    this.naturalFeaturesVisible = visible;
+    this.scheduleRender();
   }
 
   setContours(geojson: ContourCollection | null, theme: MapTheme): void {
@@ -1170,24 +1185,22 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     ctx.restore();
   }
 
-  private drawCityOutlines(ctx: CanvasRenderingContext2D): void {
-    if (this.cityRingList.length === 0) return;
-    const style = cityOutlineStyle(this.currentTheme);
+  /** One path through every ring on screen, or null when there is none. */
+  private ringPath(rings: BoxedRing[]): Path2D | null {
     const worldSize = this.getWorldSize();
     const cx = lngToWorldX(this.center[0], worldSize);
     const cy = latToWorldY(this.center[1], worldSize);
     const halfW = this.cssWidth / 2;
     const halfH = this.cssHeight / 2;
-    const width = cityLineWidth(this.zoom);
 
-    const visible = this.cityRingList.filter((r) => {
+    const visible = rings.filter((r) => {
       const x0 = lngToWorldX(r.bbox[0], worldSize) - cx + halfW;
       const x1 = lngToWorldX(r.bbox[2], worldSize) - cx + halfW;
       const y0 = latToWorldY(r.bbox[3], worldSize) - cy + halfH;
       const y1 = latToWorldY(r.bbox[1], worldSize) - cy + halfH;
       return x1 > -8 && x0 < this.cssWidth + 8 && y1 > -8 && y0 < this.cssHeight + 8;
     });
-    if (visible.length === 0) return;
+    if (visible.length === 0) return null;
 
     const path = new Path2D();
     for (const ring of visible) {
@@ -1199,16 +1212,48 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
       });
       path.closePath();
     }
+    return path;
+  }
+
+  /** Strokes one path several times, widest first. */
+  private strokeLayers(
+    ctx: CanvasRenderingContext2D,
+    path: Path2D,
+    strokes: Array<[color: string, width: number]>
+  ): void {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = style.casing;
-    ctx.lineWidth = width + CITY_CASING_EXTRA_PX;
-    ctx.stroke(path);
-    ctx.strokeStyle = style.line;
-    ctx.lineWidth = width;
-    ctx.stroke(path);
+    for (const [color, width] of strokes) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke(path);
+    }
     ctx.restore();
+  }
+
+  private drawCityOutlines(ctx: CanvasRenderingContext2D): void {
+    const path = this.ringPath(this.cityRingList);
+    if (!path) return;
+    const style = cityOutlineStyle(this.currentTheme);
+    const width = cityLineWidth(this.zoom);
+    this.strokeLayers(ctx, path, [
+      [style.casing, width + CITY_CASING_EXTRA_PX],
+      [style.line, width],
+    ]);
+  }
+
+  /** Green spaces: a two-tone green outline with a pale edge, never a fill. */
+  private drawGreenOutlines(ctx: CanvasRenderingContext2D): void {
+    if (!this.naturalFeaturesVisible) return;
+    const path = this.ringPath(this.greenRingList.filter((r) => r.from <= this.zoom));
+    if (!path) return;
+    const width = Math.max(1.8, Math.min(6, 1.8 + (this.zoom - 11) * 0.9));
+    this.strokeLayers(ctx, path, [
+      [HEDGE_EDGE, width + 1.8],
+      [HEDGE_LINE, width],
+      ['#7DB84A', width * 0.38],
+    ]);
   }
 
   private renderNow(): void {
@@ -1236,6 +1281,9 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
 
     // 3b. City outlines (above the heat field and contours, below labels)
     this.drawCityOutlines(ctx);
+
+    // 3c. Green space outlines (above the heat field, below labels)
+    this.drawGreenOutlines(ctx);
 
     // 4. Label-only map tiles strictly ON TOP of thermal overlay
     this.drawTileLayer(ctx, labelTileUrl, 16);

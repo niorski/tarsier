@@ -4,10 +4,8 @@ import {
   setWorkerUrl,
   type FilterSpecification,
   type GeoJSONSource,
-  type LayerSpecification,
   type MapMouseEvent,
 } from 'maplibre-gl';
-import { ensureGreenPattern, GREEN_CASING_COLOR, GREEN_LINE_COLOR, GREEN_PATTERN_ID } from './greenPattern';
 
 const workerHref =
   typeof window !== 'undefined'
@@ -31,6 +29,19 @@ import {
   CITY_LINE_WIDTH_STOPS,
   cityOutlineStyle,
 } from './cityOutline';
+import {
+  buildGreenSpaceLayers,
+  buildGreenSpaceMapData,
+  GREEN_HEDGE_SOURCE_ID,
+  GREEN_NAME_LAYER_ID,
+  GREEN_NAME_SOURCE_ID,
+  GREEN_OUTLINE_LAYER_IDS,
+  GREEN_OUTLINE_SOURCE_ID,
+  pickLabelFont,
+  withoutNames,
+  type GreenSpaceMapData,
+} from './greenSpaceLayers';
+import { ensureHedgeImages } from './hedgeArt';
 import { ScalarFieldLayer } from './scalarFieldLayer';
 import {
   isDarkMapTheme,
@@ -51,20 +62,20 @@ import {
 const CONTOUR_SOURCE_ID = 'tarsier-contours-src';
 const CONTOUR_LINE_LAYER_ID = 'tarsier-contours-line';
 const CONTOUR_LABEL_LAYER_ID = 'tarsier-contours-label';
-const NAT_GREENSPACE_FILL_ID = 'tarsier-nat-greenspace-fill';
-const NAT_GREENSPACE_LINE_ID = 'tarsier-nat-greenspace-outline';
-const NAT_GREENSPACE_CASING_ID = 'tarsier-nat-greenspace-casing';
 const NAT_WATER_FILL_ID = 'tarsier-nat-water-fill';
 const NAT_WATER_LINE_ID = 'tarsier-nat-water-outline';
 const NAT_WATERWAY_LINE_ID = 'tarsier-nat-waterway';
 const NAT_LAYER_IDS = [
-  NAT_GREENSPACE_FILL_ID,
-  NAT_GREENSPACE_CASING_ID,
-  NAT_GREENSPACE_LINE_ID,
   NAT_WATER_FILL_ID,
   NAT_WATER_LINE_ID,
   NAT_WATERWAY_LINE_ID,
 ];
+/** Our own symbol layers, which are not basemap labels */
+const OWN_SYMBOL_LAYER_IDS = new Set<string>([
+  CONTOUR_LABEL_LAYER_ID,
+  ...GREEN_OUTLINE_LAYER_IDS,
+  GREEN_NAME_LAYER_ID,
+]);
 const SHADOW_SOURCE_ID = 'tarsier-shadows-src';
 const SHADOW_LAYER_ID = 'tarsier-building-shadows';
 const BUILDING_3D_LAYER_ID = 'tarsier-3d-buildings';
@@ -131,6 +142,11 @@ export class MapLibreAdapter implements BasemapAdapter {
   private latestFine: ThermalGridOverlayInput | null = null;
   private latestCities: CityBoundaryCollection | null = null;
   private latestContours: ContourCollection | null = null;
+  private latestGreenSpaces: GreenSpaceCollection | null = null;
+  /** Hedge, outlines and names worked out from latestGreenSpaces, kept for style switches */
+  private greenData: GreenSpaceMapData | null = null;
+  /** The basemap's own filters on place names, by layer id, for the current style */
+  private poiFilters = new Map<string, FilterSpecification | undefined>();
   private latestShadows: { type: 'FeatureCollection'; features: unknown[] } | null = null;
   private markers = new Map<string, Marker>();
   private currentPins: MapPin[] = [];
@@ -138,7 +154,6 @@ export class MapLibreAdapter implements BasemapAdapter {
   private settledCbs = new Set<(bounds: ViewportBounds) => void>();
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
-  private latestGreenSpaces: GreenSpaceCollection | null = null;
   private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
   private viewChangeCbs = new Set<() => void>();
 
@@ -341,6 +356,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         if (this.unmounted || this.fatalTriggered) return;
         this.styleLoadedForCurrentTier = true;
         this.clearStyleWatchdog();
+        this.poiFilters.clear();
         try {
           this.installThermalAnd3DLayers();
           this.syncLight();
@@ -587,17 +603,71 @@ export class MapLibreAdapter implements BasemapAdapter {
   setGreenSpaces(collection: GreenSpaceCollection | null): void {
     if (collection === this.latestGreenSpaces) return;
     this.latestGreenSpaces = collection;
+    this.greenData = null;
+    // Before the style is up there is nothing to update: installThermalAnd3DLayers picks it up then
+    if (this.map && this.styleLoadedForCurrentTier) this.syncGreenSpaces();
+  }
+
+  /** Adds or refreshes the hedge, plain outline and names of green spaces on the current style. */
+  private syncGreenSpaces(): void {
+    const map = this.map;
+    if (!map) return;
+    try {
+      this.greenData ??= buildGreenSpaceMapData(this.latestGreenSpaces);
+      const sources: Array<[string, GeoJSON.FeatureCollection]> = [
+        [GREEN_OUTLINE_SOURCE_ID, this.greenData.outlines],
+        [GREEN_HEDGE_SOURCE_ID, this.greenData.hedge],
+        [GREEN_NAME_SOURCE_ID, this.greenData.names],
+      ];
+      for (const [id, data] of sources) {
+        const src = map.getSource(id) as GeoJSONSource | undefined;
+        if (src) src.setData(data);
+        else map.addSource(id, { type: 'geojson', data, ...(id === GREEN_HEDGE_SOURCE_ID ? { buffer: 64 } : {}) });
+      }
+      ensureHedgeImages(map);
+      const layers = map.getStyle()?.layers ?? [];
+      const specs = buildGreenSpaceLayers({
+        theme: this.currentTheme,
+        visible: this.naturalFeaturesVisible,
+        font: pickLabelFont(layers),
+      });
+      const firstLabelLayerId = this.getFirstLabelLayerId(map);
+      const firstPlaceLayerId = this.getFirstPlaceLabelLayerId(map);
+      for (const spec of specs) {
+        if (map.getLayer(spec.id)) continue;
+        map.addLayer(spec, spec.id === GREEN_NAME_LAYER_ID ? firstPlaceLayerId : firstLabelLayerId);
+      }
+      this.syncBasemapParkNames();
+    } catch (err) {
+      console.warn('[Tarsier] Optional green space layers skipped:', err);
+    }
+  }
+
+  /** Takes our green spaces out of the basemap's own place names while ours are showing. */
+  private syncBasemapParkNames(): void {
+    const map = this.map;
+    if (!map) return;
+    const names = this.naturalFeaturesVisible
+      ? (this.latestGreenSpaces?.features ?? []).map((f) => f.properties.name)
+      : [];
+    for (const layer of map.getStyle()?.layers ?? []) {
+      if (layer.type !== 'symbol' || !/^pois?$/.test(layer['source-layer'] ?? '')) continue;
+      if (!this.poiFilters.has(layer.id)) this.poiFilters.set(layer.id, layer.filter);
+      const original = this.poiFilters.get(layer.id);
+      map.setFilter(layer.id, names.length > 0 ? withoutNames(original, names) : (original ?? null));
+    }
   }
 
   setNaturalFeaturesVisible(visible: boolean): void {
     this.naturalFeaturesVisible = visible;
     if (!this.map) return;
     const vis = visible ? 'visible' : 'none';
-    for (const id of NAT_LAYER_IDS) {
+    for (const id of [...NAT_LAYER_IDS, ...GREEN_OUTLINE_LAYER_IDS, GREEN_NAME_LAYER_ID]) {
       if (this.map.getLayer(id)) {
         this.map.setLayoutProperty(id, 'visibility', vis);
       }
     }
+    if (this.styleLoadedForCurrentTier) this.syncBasemapParkNames();
   }
 
   setContours(geojson: ContourCollection | null, theme: MapTheme): void {
@@ -799,9 +869,18 @@ export class MapLibreAdapter implements BasemapAdapter {
   private getFirstLabelLayerId(map: MapLibreMap): string | undefined {
     const layers = map.getStyle()?.layers ?? [];
     const labelLayer = layers.find(
-      (l) => l.id !== CONTOUR_LABEL_LAYER_ID && (l.type === 'symbol' || l.id === RASTER_LABELS_LAYER_ID)
+      (l) => !OWN_SYMBOL_LAYER_IDS.has(l.id) && (l.type === 'symbol' || l.id === RASTER_LABELS_LAYER_ID)
     );
     return labelLayer?.id;
+  }
+
+  /**
+   * Where park names go: over street names, under city names. MapLibre lets the higher layer keep
+   * its place when two names collide, so cities win over parks and parks win over streets.
+   */
+  private getFirstPlaceLabelLayerId(map: MapLibreMap): string | undefined {
+    const layers = map.getStyle()?.layers ?? [];
+    return layers.find((l) => l.type === 'symbol' && /^places?$/.test(l['source-layer'] ?? ''))?.id;
   }
 
   private hideRoadNumberShields(map: MapLibreMap): void {
@@ -854,7 +933,7 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Scalar thermal layer setup failed:', err);
     }
 
-    // 2. Lightweight Green Spaces, Water Bodies & Rivers overlay above heatmap
+    // 2. Lightweight water bodies & rivers overlay above heatmap
     try {
       const natVis = this.naturalFeaturesVisible ? 'visible' : 'none';
       const hasProtomaps = Boolean(style?.sources && 'protomaps' in style.sources);
@@ -870,50 +949,6 @@ export class MapLibreAdapter implements BasemapAdapter {
       }
 
       {
-        // Green spaces: outline plus small trees. No colour fill, so the heat under them stays readable.
-        ensureGreenPattern(map);
-        const greenLayer = hasOpenMapTiles ? 'landcover' : 'landuse';
-        const greenFilter: FilterSpecification = hasOpenMapTiles
-          ? [
-              'any',
-              ['==', ['get', 'class'], 'wood'],
-              ['in', ['get', 'subclass'], ['literal', ['park', 'garden', 'golf_course', 'village_green', 'mangrove']]],
-            ]
-          : [
-              'in',
-              ['get', 'kind'],
-              ['literal', ['wood', 'forest', 'park', 'garden', 'golf_course', 'nature_reserve', 'national_park']],
-            ];
-        const addGreen = (id: string, layer: Pick<LayerSpecification, 'type' | 'paint'> & { minzoom?: number }) => {
-          if (map.getLayer(id)) return;
-          map.addLayer(
-            {
-              id,
-              source: natSourceId,
-              'source-layer': greenLayer,
-              filter: greenFilter,
-              layout: { visibility: natVis },
-              ...layer,
-            } as LayerSpecification,
-            firstLabelLayerId
-          );
-        };
-        addGreen(NAT_GREENSPACE_FILL_ID, { type: 'fill', paint: { 'fill-pattern': GREEN_PATTERN_ID } });
-        addGreen(NAT_GREENSPACE_CASING_ID, {
-          type: 'line',
-          paint: {
-            'line-color': GREEN_CASING_COLOR,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.8, 14, 3.6],
-          },
-        });
-        addGreen(NAT_GREENSPACE_LINE_ID, {
-          type: 'line',
-          paint: {
-            'line-color': GREEN_LINE_COLOR,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 14, 1.8],
-          },
-        });
-
         // Water bodies are drawn nearly solid: heat over open sea helps nobody, and a clear coastline
         // makes the map readable. It also hides the edge of the neighbourhood grid over the bay.
         if (!map.getLayer(NAT_WATER_FILL_ID)) {
@@ -1176,6 +1211,9 @@ export class MapLibreAdapter implements BasemapAdapter {
       console.warn('[Tarsier] Optional city outline layer skipped:', err);
     }
 
+    // 7. Green spaces: a leafy hedge on the boundary plus the name, never a fill
+    this.syncGreenSpaces();
+
     this.enforceLayerOrder(map);
 
     // Re-attach markers cleanly
@@ -1186,7 +1224,7 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   /**
    * Bottom to top: basemap, hillshade, heat field (regional + fine), natural features, contours,
-   * shadows, 3D buildings, city outlines, then the basemap's own text labels. A style switch can
+   * shadows, 3D buildings, city outlines, green hedges, then the basemap's own text labels. A style switch can
    * leave our layers underneath the new basemap (e.g. satellite imagery), so re-stack them every time.
    */
   private enforceLayerOrder(map: MapLibreMap): void {
@@ -1201,10 +1239,14 @@ export class MapLibreAdapter implements BasemapAdapter {
         BUILDING_3D_LAYER_ID,
         CITY_CASING_LAYER_ID,
         CITY_LINE_LAYER_ID,
+        ...GREEN_OUTLINE_LAYER_IDS,
         CONTOUR_LABEL_LAYER_ID,
       ];
       for (const id of stack) {
         if (map.getLayer(id)) map.moveLayer(id, firstLabelLayerId);
+      }
+      if (map.getLayer(GREEN_NAME_LAYER_ID)) {
+        map.moveLayer(GREEN_NAME_LAYER_ID, this.getFirstPlaceLabelLayerId(map));
       }
     } catch (err) {
       console.warn('[Tarsier] Layer re-stacking skipped:', err);
