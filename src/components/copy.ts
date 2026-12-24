@@ -132,6 +132,21 @@ export const COPY = {
   },
   about: {
     button: 'About',
+    buttonHint: 'How to read the map, and where the data comes from',
+    title: 'About Tarsier',
+    subtitle: 'How to read the map, and where the data comes from',
+    close: 'Close About page',
+    back: 'Back to Map',
+    tocLabel: 'On this page',
+    toc: {
+      map: { id: 'about-map', short: 'The map', title: 'What the map shows' },
+      levels: { id: 'about-levels', short: 'Heat levels', title: 'How to read it' },
+      two: { id: 'about-two', short: 'Heat index or UTCI', title: 'Heat index and UTCI: two ways to say how it feels' },
+      utci: { id: 'about-utci', short: 'How UTCI works', title: 'How UTCI is worked out' },
+      layers: { id: 'about-layers', short: 'Two layers', title: 'Two layers' },
+      sources: { id: 'about-sources', short: 'Sources', title: 'Where the data comes from' },
+      limits: { id: 'about-limits', short: 'Limits', title: 'What it cannot tell you' },
+    },
   },
   card: {
     ariaLabel: 'Details for the pinned place',

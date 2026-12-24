@@ -52,4 +52,16 @@ Rules for contributors are in [AGENTS.md](AGENTS.md).
 
 ## Sources
 
-Open-Meteo and ECMWF (weather) · © OpenStreetMap contributors via OpenFreeMap (map, buildings, roads) · ESA WorldCover 2021 (greenery, water, built-up land) · USGS/NASA Landsat 8 (ground heat) · City outlines: NAMRIA and PSA through OCHA, via faeldon/philippines-json-maps
+The app's **About** page explains how to read the map and how UTCI is worked out.
+
+| What | Source | Licence |
+|---|---|---|
+| Weather | [Open-Meteo](https://open-meteo.com/) ([ECMWF model](https://open-meteo.com/en/docs/ecmwf-api), [ensemble](https://open-meteo.com/en/docs/ensemble-api)), [ECMWF](https://www.ecmwf.int/) | CC BY 4.0 |
+| Map, buildings, roads | [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) | ODbL |
+| Green space outlines | [Overture Maps](https://overturemaps.org/) ([attribution](https://docs.overturemaps.org/attribution/)), from OpenStreetMap | ODbL |
+| Greenery, water, built-up land | [ESA WorldCover 2021](https://esa-worldcover.org/en) | CC BY 4.0 |
+| Ground heat | [Landsat 8](https://www.usgs.gov/landsat-missions/landsat-8), USGS and NASA | Public domain |
+| City outlines | [NAMRIA and PSA through OCHA](https://data.humdata.org/dataset/cod-ab-phl), via [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) | CC BY-IGO, MIT |
+| Backup and satellite map tiles | [CARTO](https://carto.com/attribution/), [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Provider terms |
+
+Methods: [PAGASA heat index](https://www.pagasa.dost.gov.ph/weather/heat-index) · [heat index formula](https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml) · [UTCI](https://www.utci.org/) ([Bröde et al. 2012](https://doi.org/10.1007/s00484-011-0454-1)) · [Di Napoli et al. 2020](https://doi.org/10.1007/s00484-020-01900-5) · [Brutsaert 1975](https://doi.org/10.1029/WR011i005p00742) · [Stull 2011](https://doi.org/10.1175/JAMC-D-11-0143.1) · [Outdoor WBGT](https://www.osha.gov/otm/section-3-health-hazards/chapter-4) · [Oke 1982](https://doi.org/10.1002/qj.49710845502) · [Stewart and Oke 2012](https://doi.org/10.1175/BAMS-D-11-00019.1)
