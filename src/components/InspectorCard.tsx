@@ -152,6 +152,7 @@ const PlaceCard: React.FC = () => {
   const mapView = useMapStore((s) => s.mapView);
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
+  const activeMetric = useMapStore((s) => s.activeMetric);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
@@ -299,6 +300,11 @@ const PlaceCard: React.FC = () => {
             </div>
 
             {bigNote && <p className="m-0 mt-2 text-sm leading-snug">{bigNote}</p>}
+            {!isGround && activeMetric === 'heat_index' && level && (
+              <p id="hc-card-comparison" className="m-0 mt-1 text-sm leading-snug text-[var(--hc-text-muted)] italic">
+                {COPY.card.comparison(level.comparison)}
+              </p>
+            )}
 
             {isGround && !Number.isFinite(pt.heatIndexC) ? null : isGround ? (
               <p className="m-0 mt-1 text-xs text-[var(--hc-text-muted)]">
@@ -624,6 +630,7 @@ const PlaceCard: React.FC = () => {
 export const InspectorCard: React.FC = () => {
   const inspected = useMapStore((s) => s.inspected);
   const mapView = useMapStore((s) => s.mapView);
+  const activeMetric = useMapStore((s) => s.activeMetric);
   const id = inspected?.id;
   const [spoken, setSpoken] = useState('');
   // Say the result once per place; the slider would otherwise make a screen reader talk nonstop
@@ -642,10 +649,12 @@ export const InspectorCard: React.FC = () => {
           ? COPY.card.groundNoData
           : COPY.card.groundRank(Math.round(rank))
         : pt && level
-        ? `${COPY.card.heatIndexLabel} ${formatHeatIndex(pt.heatIndexC, tempUnit)}, ${level.label}`
+        ? `${COPY.card.heatIndexLabel} ${formatHeatIndex(pt.heatIndexC, tempUnit)}, ${level.label}. ${level.guidance}${
+            activeMetric === 'heat_index' ? ` ${COPY.card.comparison(level.comparison)}` : ''
+          }`
         : COPY.card.noValue;
     setSpoken(`${at.cityName ?? at.name}. ${value}`);
-  }, [id, mapView]);
+  }, [id, mapView, activeMetric]);
 
   return (
     <>

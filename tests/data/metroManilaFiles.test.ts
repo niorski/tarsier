@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   decodeLand,
@@ -70,7 +70,11 @@ const MANILA_BAY: [number, number] = [14.55, 120.92];
 
 describe('Metro Manila data files', () => {
   it('stay inside the download budget', () => {
-    const bytes = readdirSync(DIR).reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0);
+    // What a phone downloads: the .binz files are already compressed, servers compress the text ones
+    const bytes = readdirSync(DIR).reduce((sum, f) => {
+      const raw = readFileSync(join(DIR, f));
+      return sum + (f.endsWith('.binz') ? raw.length : gzipSync(raw).length);
+    }, 0);
     expect(bytes).toBeLessThanOrEqual(600 * 1024);
   });
 

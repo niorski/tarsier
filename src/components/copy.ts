@@ -3,6 +3,7 @@
  * version can be added later by swapping this one file. Plain, short English: no UTCI, MRT,
  * UHI or NWP on the first two levels.
  */
+import type { GreenSpaceKind } from '../map/BasemapAdapter';
 import type { FineReasonCode } from '../thermal/fineTypes';
 
 export const COPY = {
@@ -118,10 +119,48 @@ export const COPY = {
     readoutLabel: 'Heat at the spot you tapped',
     noValue: 'No data here',
   },
+  /** Everyday comparisons and the list of green spaces */
+  greenSpaces: {
+    kinds: {
+      park: 'Park',
+      garden: 'Garden',
+      woodland: 'Woodland',
+      golf_course: 'Golf course',
+      memorial_park: 'Memorial park',
+      campus: 'Campus',
+    } satisfies Record<GreenSpaceKind, string>,
+    title: 'Green spaces in view',
+    short: 'Parks',
+    toggle: (n: number) => `Parks and green spaces in view: ${n}`,
+    none: 'No named green spaces in this view.',
+    showAll: (n: number) => `Show all ${n}`,
+    showFewer: 'Show fewer',
+    hint: 'Tap a name to see it on the map.',
+  },
+  about: {
+    button: 'About',
+    buttonHint: 'How to read the map, and where the data comes from',
+    title: 'About Tarsier',
+    subtitle: 'How to read the map, and where the data comes from',
+    close: 'Close About page',
+    back: 'Back to Map',
+    tocLabel: 'On this page',
+    toc: {
+      map: { id: 'about-map', short: 'The map', title: 'What the map shows' },
+      levels: { id: 'about-levels', short: 'Heat levels', title: 'How to read it' },
+      two: { id: 'about-two', short: 'Heat index or UTCI', title: 'Heat index and UTCI: two ways to say how it feels' },
+      utci: { id: 'about-utci', short: 'How UTCI works', title: 'How UTCI is worked out' },
+      layers: { id: 'about-layers', short: 'Two layers', title: 'Two layers' },
+      sources: { id: 'about-sources', short: 'Sources', title: 'Where the data comes from' },
+      limits: { id: 'about-limits', short: 'Limits', title: 'What it cannot tell you' },
+    },
+  },
   card: {
     ariaLabel: 'Details for the pinned place',
     close: 'Close',
     heatIndexLabel: 'Feels like',
+    /** Everyday comparison for a heat index level: always worded as a feeling */
+    comparison: (scene: string) => `Feels a bit like ${scene}.`,
     groundNote: 'Ground and roof temperature, not what you feel.',
     groundRank: (pct: number) => `Ground and roofs here are hotter than ${pct}% of Metro Manila`,
     groundNoData: 'No satellite reading here',
@@ -189,7 +228,7 @@ export const COPY = {
     heatIslandOff: 'Heat island effect switched off.',
     inShade: 'Calculated for the shade.',
     credits:
-      '© OpenStreetMap contributors, OpenFreeMap, CARTO, Esri · Weather: Open-Meteo, ECMWF (CC BY 4.0) · ESA WorldCover 2021 · Landsat 8, USGS/NASA · Tarsier is not an official PAGASA product',
+      '© OpenStreetMap contributors, OpenFreeMap, Overture Maps, CARTO, Esri · Trees: Meta and WRI canopy heights (CC BY 4.0), imagery © 2016 Vantor · Weather: Open-Meteo, ECMWF (CC BY 4.0) · ESA WorldCover 2021 · Landsat 8, USGS/NASA · Tarsier is not an official PAGASA product',
   },
 } as const;
 

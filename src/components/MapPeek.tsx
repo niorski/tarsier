@@ -49,7 +49,7 @@ export const MapPeek: React.FC = () => {
   const [px, py] = peek.point;
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, px - width / 2));
   // Above the spot, unless that would run under the top bars
-  const above = py > 240;
+  const above = py > 290;
 
   return (
     <div
@@ -65,10 +65,9 @@ export const MapPeek: React.FC = () => {
         style={{ left: px - left, top: above ? 10 : -10 }}
       />
       <div
-        className={`hc-panel-elevated pointer-events-auto flex items-center gap-2 rounded-xl p-1.5 pl-2.5 ${
-          above ? '-translate-y-full' : ''
-        }`}
+        className={`hc-panel-elevated pointer-events-auto rounded-xl p-1.5 pl-2.5 ${above ? '-translate-y-full' : ''}`}
       >
+       <div className="flex items-center gap-2">
         {value !== null && (
           <span
             aria-hidden="true"
@@ -83,6 +82,7 @@ export const MapPeek: React.FC = () => {
           </div>
           {level && <div className="text-xs font-semibold whitespace-nowrap">{level.label}</div>}
         </div>
+        {value !== null && (
         <button
           id="hc-peek-pin-btn"
           type="button"
@@ -92,6 +92,16 @@ export const MapPeek: React.FC = () => {
           <MapPin className="h-4 w-4" aria-hidden="true" />
           {COPY.pin.here}
         </button>
+        )}
+       </div>
+       {level && (
+         <div className="mt-1 border-t border-black/10 pt-1 pr-1 pb-0.5 text-xs leading-snug dark:border-white/15">
+           <p className="m-0">{level.guidance}</p>
+           <p id="hc-peek-comparison" className="m-0 mt-0.5 text-[var(--hc-text-muted)] italic">
+             {COPY.card.comparison(level.comparison)}
+           </p>
+         </div>
+       )}
       </div>
     </div>
   );

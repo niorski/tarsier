@@ -496,7 +496,9 @@ test.describe("The card and the map stay in step", () => {
     await expect(page.getByText("Syncing…")).toHaveCount(0, { timeout: 12_000 });
     await page.keyboard.press("Escape");
     await page.waitForTimeout(1200);
-    expect(Math.abs((await hovered(page)) - (await cardValue(page)))).toBeLessThanOrEqual(0.6);
+    // Whole tenths, so that 35.6 - 35 is 6 and not a hair more than 0.6
+    const apart = Math.round(Math.abs((await hovered(page)) - (await cardValue(page))) * 10);
+    expect(apart).toBeLessThanOrEqual(6);
   });
 
   test("zooming out never leaves an old hour painted over Manila", async ({ page }) => {
