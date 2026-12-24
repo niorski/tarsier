@@ -19,6 +19,7 @@ python worldcover.py         # WorldCover class fractions
 python cities.py             # city outlines (downloads a 94 MB zip once)
 python build.py              # composite, quantise, write manifest.json, land.binz, surface-heat.binz
 python green_spaces.py       # named green spaces from Overture Maps (about 1 minute; set SSL_CERT_FILE behind a proxy)
+python trees.py              # after green_spaces.py: trees.binz and canopyPct (about 10 minutes)
 python checks.py             # real-world checks and PNG previews (in $TARSIER_WORK)
 ```
 
@@ -38,6 +39,7 @@ north-up and flipped to row 0 = south when written.
 | Vegetation, built-up, water | ESA WorldCover 10 m 2021 v200 | CC BY 4.0 |
 | Surface heat | Landsat 8 Collection 1 Level-1, path 116 row 050, band 10 (plus 4, 5, BQA), Google Cloud public bucket `gcp-public-data-landsat` | USGS, public domain |
 | Named green spaces | Overture Maps 2026-12-16.0, base theme `land_use` and `land` (all rows used come from OpenStreetMap) | ODbL, (c) OpenStreetMap contributors |
+| Trees in green spaces | Meta / WRI Canopy Height Maps v2, about 1.2 m, zoom 10 tiles 1323031202 and 1323031220 (images 2018-2019) | CC BY 4.0 |
 | City outlines | `faeldon/philippines-json-maps` release `geojson-hires` (PSGC 2026-3q). Repo is MIT; its boundaries come from OCHA COD-AB by NAMRIA and PSA | MIT for the repo; boundaries CC BY-IGO: credit NAMRIA and PSA through OCHA COD-AB |
 
 ## Method
@@ -99,6 +101,31 @@ are green on the ground. Pieces with one name within 600 m become one place; sha
 removed after comparing outlines with satellite imagery (compounds, mall roofs, paved or bare lots,
 strips too narrow to draw, cemeteries packed with tombs); re-check them when changing the release.
 Outlines are only as accurate and complete as OpenStreetMap.
+
+## Trees (`trees.binz`)
+
+Gzipped, little-endian. Park `i` is feature `i` of `green-spaces.geojson`, so rebuild both together.
+
+| Part | Fields |
+|---|---|
+| header, 8 bytes | `"TRE1"`, uint16 version (1), uint16 park count |
+| park table, 12 bytes each | int32 lng0, int32 lat0 (1e-5 degrees), uint32 tree count |
+| trees, 6 bytes each, park after park | uint16 dx, uint16 dy (1e-5 degrees), uint8 radius (0.1 m), uint8 height (m) |
+
+`lng = (lng0 + dx) / 1e5`, `lat = (lat0 + dy) / 1e5`. Within a park the trees run from most to least
+prominent (height x radius), in passes that first skip close neighbours, so any prefix of the list is
+spread over the park: thin by drawing a prefix. A park nested in a larger one owns its ground: the
+larger park has no trees there. `canopyPct` (share of the park's land under canopy of 3 m or more,
+nested parks included) is a property of each outline; `green_spaces.py` removes it, so run `trees.py`
+after it.
+
+* A circle is a crown or a small clump, not a surveyed tree. Radius follows the measured height and
+  is held close to the measured canopy, so lawns, fairways and roofs stay empty.
+* The huge forest (La Mesa) is a sparse sample on its own budget; little parks are planted tighter.
+* Buildings (OpenStreetMap footprints, grown 2.5 m) and mapped water are left out, except the
+  mangroves of the Las Pinas-Paranaque wetland. Buildings missing from OpenStreetMap can carry trees.
+* The canopy images date from 2018-2019. Places cleared or rebuilt since (Southlinks, part of the
+  Quezon Memorial Circle) still show the trees they had.
 
 ## Limits (read before trusting numbers)
 
