@@ -81,7 +81,7 @@ export const SourcesSection: React.FC = () => (
     <h4 className="m-0 pt-1 text-sm font-bold">Methods</h4>
     <ul className="m-0 list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
       <li>
-        Heat levels: <Ext href="https://www.pagasa.dost.gov.ph/weather/heat-index">PAGASA heat index</Ext>
+        Heat levels: <Ext href="https://www.pagasa.dost.gov.ph/weather/heat-index">PAGASA heat index</Ext>. For official readings, see <Ext href="https://iheatmap.pagasa.dost.gov.ph/">PAGASA’s iHeatMAP</Ext>
       </li>
       <li>
         Heat index formula (Rothfusz):{' '}
