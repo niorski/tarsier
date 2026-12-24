@@ -36,5 +36,12 @@
   "sources": [
    "Overture Maps 2026-12-16.0 base theme, land_use and land (ODbL), from OpenStreetMap contributors"
   ]
- }
+ },
+  "trees": {
+    "file": "trees.binz",
+    "sources": [
+      "Meta and World Resources Institute (WRI), Canopy Height Maps v2 (CHMv2), 2026 (CC BY 4.0), source imagery (c) 2016 Vantor, images over these places taken 2018-2019",
+      "OpenStreetMap contributors (ODbL) via OpenFreeMap vector tiles: buildings and water left out"
+    ]
+  }
 }

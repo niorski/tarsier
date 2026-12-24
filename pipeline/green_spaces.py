@@ -108,6 +108,10 @@ EXCLUDE_IDS = {
 # Mostly water and islets off the city outlines, but part of Las Piñas and Parañaque
 OFFSHORE = {'Las Piñas–Parañaque Wetland Park'}
 
+# OpenStreetMap draws these two outlines across each other. The shared ground is taken out of the
+# first and left to the second, so they meet along one border. No ground is added to either.
+CARVE = {'La Mesa Watershed Reservation': 'La Mesa Eco Park'}
+
 RENAME = {
     'Rajah Sulayman Park': 'Plaza Rajah Sulayman',
     'Monument of Heroes': 'Bantayog ng mga Bayani',
@@ -243,6 +247,14 @@ def build(rows: list[dict]):
             g = clean(union)
             if g.area >= MIN_HA * 1e4:
                 places.append((g, site[0][1], site[0][2], {s for p in site for s in p[3]}))
+
+    by_name = {name: g for g, name, _, _ in places}
+    for i, (g, name, kind, from_) in enumerate(places):
+        if name in CARVE:
+            rest = g.difference(by_name[CARVE[name]])
+            # Opening by 2 m removes the hairline slivers left where the two lines nearly agree
+            rest = rest.intersection(rest.buffer(-2).buffer(2, join_style='mitre'))
+            places[i] = (clean(rest), name, kind, from_)
 
     features, used, sources = [], {}, set()
     for g, name, kind, from_ in sorted(places, key=lambda p: (-p[0].area, p[1])):

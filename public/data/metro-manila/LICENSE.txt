@@ -17,3 +17,12 @@ green-spaces.geojson
   these places all come from OpenStreetMap: (c) OpenStreetMap contributors,
   https://www.openstreetmap.org/copyright. Overture Maps Foundation, https://overturemaps.org
   Made available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+
+trees.binz, and canopyPct in green-spaces.geojson
+  Derived from: Meta and World Resources Institute (WRI) - 2026. Version 2 High Resolution Canopy
+  Height Maps (CHMv2). Source imagery for CHM (c) 2016 Vantor. Accessed 24 December 2026.
+  https://registry.opendata.aws/dataforgood-fb-forestsv2/
+  Licensed CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+  Changes made: heights were read inside the green spaces and reduced to a sample of crown circles.
+  The source images over these places are dated March 2018 to November 2019.
+  Buildings and water are left out using OpenStreetMap: (c) OpenStreetMap contributors (ODbL 1.0).
