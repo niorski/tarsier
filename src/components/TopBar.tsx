@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react';
 import { FEATURED_CITIES, searchLocations, type GeocodeMatch } from '../data/geocoder';
 import { useMapStore } from '../store/useMapStore';
+import { AboutButton } from './AboutButton';
 import { COPY } from './copy';
 import { TarsierMark } from './TarsierMark';
 
@@ -183,6 +184,8 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
         >
           <LocateFixed className="h-5 w-5 text-orange-700 dark:text-orange-400" />
         </button>
+
+        <AboutButton id="hc-about-header-btn" className="hidden md:flex" />
 
         <button
           id="hc-options-btn"

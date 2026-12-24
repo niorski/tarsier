@@ -1,27 +1,46 @@
-import React, { useEffect } from 'react';
-import {
-  ExternalLink,
-  Flame,
-  Gauge,
-  Globe2,
-  Info,
-  MapPin,
-  ThermometerSun,
-  X,
-} from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Flame, ThermometerSun, X } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { HEAT_INDEX_LEVELS } from '../thermal/constants';
 import { formatHeatLevelRange } from '../utils/format';
+import { MUTED, Section } from './about/parts';
+import { SourcesSection } from './about/SourcesSection';
+import { UtciSection } from './about/UtciSection';
+import { COPY } from './copy';
 import { TarsierMark } from './TarsierMark';
 
-const H3 = 'font-display text-sm font-bold tracking-wide uppercase text-orange-800 dark:text-orange-300';
-const LINK =
-  'inline-flex items-center gap-1 text-orange-800 underline-offset-2 hover:underline dark:text-orange-300';
+const TOC = COPY.about.toc;
+
+function scrollToSection(id: string) {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
+  document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
+}
+
+/** Keeps Tab inside the dialog while it is open. */
+function trapTab(e: React.KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== 'Tab') return;
+  const items = e.currentTarget.querySelectorAll<HTMLElement>('button, a[href]');
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) return;
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+const isShown = (el: Element | null): el is HTMLElement =>
+  el instanceof HTMLElement && el !== document.body && el.getClientRects().length > 0;
 
 export const AboutModal: React.FC = () => {
   const isAboutOpen = useMapStore((s) => s.isAboutOpen);
   const setAboutOpen = useMapStore((s) => s.setAboutOpen);
   const tempUnit = useMapStore((s) => s.tempUnit);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!isAboutOpen) return;
@@ -32,6 +51,19 @@ export const AboutModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isAboutOpen, setAboutOpen]);
 
+  // Focus moves into the page, and back to whatever opened it when it closes
+  useEffect(() => {
+    if (!isAboutOpen) return;
+    const opener = document.activeElement;
+    closeRef.current?.focus();
+    return () => {
+      const target = isShown(opener)
+        ? opener
+        : Array.from(document.querySelectorAll('[data-about-opener]')).find(isShown);
+      target?.focus();
+    };
+  }, [isAboutOpen]);
+
   if (!isAboutOpen) return null;
 
   return (
@@ -40,50 +72,75 @@ export const AboutModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="hc-about-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm select-text md:p-6"
+      onKeyDown={trapTab}
       onClick={(e) => {
         if (e.target === e.currentTarget) setAboutOpen(false);
       }}
     >
-      <div className="hc-panel-elevated hc-scrollbar relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl">
+      <div className="hc-panel-elevated relative flex h-dvh w-full max-w-2xl flex-col overflow-hidden md:h-auto md:max-h-[90vh] md:rounded-2xl">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-black/10 px-5 py-4 dark:border-white/10">
+        <div className="flex items-center justify-between gap-3 border-b border-black/10 px-4 py-3 dark:border-white/10">
           <div className="flex items-center gap-3">
             <TarsierMark className="h-9 w-9 rounded-lg shadow-md" />
             <div>
               <h2 id="hc-about-title" className="font-display m-0 text-lg font-bold tracking-tight">
-                About Tarsier
+                {COPY.about.title}
               </h2>
-              <p className="text-xs opacity-70">
-                How to read the map, and where the data comes from
-              </p>
+              <p className={`m-0 text-xs ${MUTED}`}>{COPY.about.subtitle}</p>
             </div>
           </div>
 
           <button
+            ref={closeRef}
             id="hc-close-about-btn"
             type="button"
             onClick={() => setAboutOpen(false)}
-            className="flex h-11 w-11 items-center justify-center rounded-xl transition hover:bg-black/8 dark:hover:bg-white/10"
-            aria-label="Close About page"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition hover:bg-black/8 focus-visible:outline-2 focus-visible:outline-orange-600 dark:hover:bg-white/10"
+            aria-label={COPY.about.close}
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="hc-scrollbar flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm leading-relaxed">
-          <section className="space-y-2" aria-labelledby="about-reading">
-            <h3 id="about-reading" className={H3}>
-              What the map shows
-            </h3>
+        <div id="hc-about-body" className="hc-scrollbar min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-4 py-4 text-sm leading-relaxed md:px-5">
+          <nav aria-label={COPY.about.tocLabel}>
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+              {Object.values(TOC).map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection(item.id)}
+                    className="hc-subtle-box min-h-11 rounded-full px-3.5 text-xs font-bold transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-orange-600"
+                  >
+                    {item.short}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <Section id={TOC.map.id} title={TOC.map.title}>
             <p className="m-0">
-              Tarsier is a heat map of Metro Manila. Colours show <strong>where it is hotter and
-              where it is cooler</strong>, hour by hour. Tap any spot to see how hot it feels there,
-              what to do about it, and why that spot is hotter or cooler than its neighbours.
+              Tarsier is a heat map of Metro Manila. It shows <strong>where it is hotter and where
+              it is cooler</strong>, hour by hour. Tap a spot to read how hot it feels there. Pin it
+              to see what to do about it, and why that spot is hotter or cooler than its neighbours.
             </p>
+            <p className="m-0">
+              The main colours show the <strong>heat index</strong>: how hot it feels in the shade,
+              from temperature and humidity.
+            </p>
+            <p className="m-0">
+              Green spaces are drawn as a bushy green outline with their name. They are never filled
+              with colour, because colour on this map always means heat. The outlines come from
+              Overture Maps, built from OpenStreetMap.
+            </p>
+          </Section>
+
+          <Section id={TOC.levels.id} title={TOC.levels.title}>
             <p className="m-0">The colours follow five heat levels:</p>
-            <ul className="m-0 list-none space-y-1.5 p-0">
+            <ul className="m-0 list-none space-y-2 p-0">
               {HEAT_INDEX_LEVELS.map((level) => (
                 <li key={level.id} className="flex items-start gap-2">
                   <span
@@ -94,39 +151,81 @@ export const AboutModal: React.FC = () => {
                   <span>
                     <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}):{' '}
                     {level.guidance}
+                    <span className={`block text-xs italic ${MUTED}`}>
+                      {COPY.card.comparison(level.comparison)}
+                    </span>
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="m-0 text-xs opacity-90">
+            <p className="m-0">
+              These numbers are for the shade. In direct sun it can feel hotter still.
+            </p>
+            <p className={`m-0 text-xs ${MUTED}`}>
               These ranges follow the heat index levels published by PAGASA. Tarsier is not a PAGASA
               product. For warnings and advice, please follow official PAGASA and local government
               advisories.
             </p>
-          </section>
+          </Section>
 
-          <section className="space-y-2" aria-labelledby="about-layers">
-            <h3 id="about-layers" className={H3}>
-              Two layers
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="hc-subtle-box rounded-xl p-3.5">
-                <ThermometerSun className="mb-2 h-5 w-5 text-orange-700 dark:text-orange-400" aria-hidden="true" />
-                <div className="font-bold">Feels like</div>
-                <p className="m-0 mt-1 text-xs opacity-90">
-                  How hot it feels to a person, counting heat and humidity. It changes through the
-                  day and the week, so use the time slider. Weather comes from a forecast model with
-                  points roughly 9 km apart, so the map is not a thermometer on your street. In Metro
-                  Manila, Tarsier adds neighbourhood detail: places with many buildings and little
-                  greenery are estimated to be hotter, and places with trees or water cooler. That
-                  detail is an <strong>estimate from buildings, trees and water</strong>, not a
-                  measurement. It also assumes open sky.
+          <Section id={TOC.two.id} title={TOC.two.title}>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="hc-subtle-box rounded-xl p-3">
+                <div className="font-bold">Heat index</div>
+                <ul className="m-0 mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                  <li>Temperature and humidity</li>
+                  <li>In the shade</li>
+                  <li>PAGASA&rsquo;s five levels</li>
+                  <li>
+                    <strong>The main map colours</strong>
+                  </li>
+                </ul>
+              </div>
+              <div className="hc-subtle-box rounded-xl p-3">
+                <div className="font-bold">UTCI</div>
+                <ul className="m-0 mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                  <li>Also wind and heat from sun and surfaces</li>
+                  <li>Sun or shade</li>
+                  <li>Its own stress levels</li>
+                  <li>
+                    <strong>An extra measurement under Options</strong>
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p className="m-0">
+              <strong>To see UTCI on the map:</strong> tap <strong>Options</strong>, scroll to{' '}
+              <strong>Other measurements (expert)</strong> and choose{' '}
+              <strong>UTCI (Feels-Like)</strong>. To go back, choose <strong>Heat Index</strong> in the
+              same list. Under Options you can also switch between sun and shade.
+            </p>
+            <p className="m-0">
+              A pinned place always shows the heat index as its big number. Its &ldquo;Sun and
+              shade&rdquo; line and &ldquo;Best time to be outside&rdquo; are worked out with UTCI.
+            </p>
+          </Section>
+
+          <UtciSection tempUnit={tempUnit} />
+
+          <Section id={TOC.layers.id} title={TOC.layers.title}>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="hc-subtle-box rounded-xl p-3">
+                <ThermometerSun className="mb-1.5 h-5 w-5 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+                <div className="font-bold">{COPY.layers.feelsLike}</div>
+                <p className="m-0 mt-1 text-xs leading-relaxed">
+                  How hot it feels to a person. It changes through the day and the week, so use the
+                  time slider. Weather comes from a forecast model with points roughly 9 km apart, so
+                  the map is not a thermometer on your street. In Metro Manila, Tarsier adds
+                  neighbourhood detail: places with many buildings and little greenery are estimated
+                  to be hotter, and places with trees or water cooler. That detail is an{' '}
+                  <strong>estimate from buildings, trees and water</strong>, not a measurement. It
+                  also assumes open sky.
                 </p>
               </div>
-              <div className="hc-subtle-box rounded-xl p-3.5">
-                <Flame className="mb-2 h-5 w-5 text-rose-700 dark:text-rose-400" aria-hidden="true" />
-                <div className="font-bold">Ground heat</div>
-                <p className="m-0 mt-1 text-xs opacity-90">
+              <div className="hc-subtle-box rounded-xl p-3">
+                <Flame className="mb-1.5 h-5 w-5 text-rose-700 dark:text-rose-400" aria-hidden="true" />
+                <div className="font-bold">{COPY.layers.groundHeat}</div>
+                <p className="m-0 mt-1 text-xs leading-relaxed">
                   How hot the <strong>ground and roofs</strong> get, measured by a satellite on typical
                   dry-season mornings. It shows which areas hold heat, such as large paved or built-up
                   places. It is <strong>not what you feel</strong> and it does not change by the hour,
@@ -134,138 +233,39 @@ export const AboutModal: React.FC = () => {
                 </p>
               </div>
             </div>
-          </section>
+          </Section>
 
-          <section className="space-y-2" aria-labelledby="about-sources">
-            <div className="flex items-center gap-2">
-              <Globe2 className="h-4 w-4 text-orange-700 dark:text-orange-400" aria-hidden="true" />
-              <h3 id="about-sources" className={`${H3} m-0`}>
-                Where the data comes from
-              </h3>
-            </div>
-            <ul className="m-0 list-none space-y-2 p-0 text-xs">
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Weather forecast</span>
-                  <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className={LINK}>
-                    Open-Meteo (CC BY 4.0) <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="m-0 mt-0.5 opacity-90">
-                  Hourly temperature, humidity, wind, cloud and sunshine from the{' '}
-                  <strong>ECMWF</strong> global weather model, served by Open-Meteo. How sure the
-                  forecast is comes from ECMWF&rsquo;s 51-run ensemble.
-                </p>
-              </li>
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Maps, buildings, water and roads</span>
-                  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className={LINK}>
-                    OpenStreetMap via OpenFreeMap <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="m-0 mt-0.5 opacity-90">
-                  Street map and building shapes from OpenStreetMap contributors, served by
-                  OpenFreeMap. Backup map tiles come from CARTO and Esri. Our land grid is partly built
-                  from this data, so it is shared under the same Open Database License (ODbL).
-                </p>
-              </li>
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Trees, grass, pavement and water</span>
-                  <a href="https://esa-worldcover.org/" target="_blank" rel="noreferrer" className={LINK}>
-                    ESA WorldCover 2021 (CC BY 4.0) <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="m-0 mt-0.5 opacity-90">
-                  A land cover map from the European Space Agency, used together with OpenStreetMap
-                  buildings to estimate neighbourhood differences. © ESA WorldCover project 2021 /
-                  Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
-                  consortium.
-                </p>
-              </li>
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>Ground heat</span>
-                  <a href="https://www.usgs.gov/landsat-missions/landsat-8" target="_blank" rel="noreferrer" className={LINK}>
-                    Landsat 8, USGS and NASA <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="m-0 mt-0.5 opacity-90">
-                  Shows which ground and roofs run hotter than others, never degrees. It is the middle
-                  value of 11 clear dry-season mornings seen by Landsat 8 from 2013 to 2021. Data
-                  courtesy of the U.S. Geological Survey.
-                </p>
-              </li>
-              <li className="hc-subtle-box rounded-lg p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-bold">
-                  <span>City boundaries</span>
-                  <a href="https://data.humdata.org/dataset/cod-ab-phl" target="_blank" rel="noreferrer" className={LINK}>
-                    NAMRIA and PSA, through OCHA <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="m-0 mt-0.5 opacity-90">
-                  Outlines of the 17 cities and municipalities of Metro Manila, used for place names,
-                  prepared by faeldon/philippines-json-maps from OCHA&rsquo;s common boundaries.
-                </p>
-              </li>
-            </ul>
-          </section>
+          <SourcesSection />
 
-          <section className="hc-subtle-box space-y-2 rounded-xl p-4" aria-labelledby="about-off">
-            <div className="flex items-center gap-2 font-bold">
-              <Gauge className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-              <h3 id="about-off" className="m-0 text-sm font-bold">
-                What does &ldquo;% likely off&rdquo; mean?
-              </h3>
-            </div>
-            <p className="m-0 text-xs opacity-90">
+          <Section id={TOC.limits.id} title={TOC.limits.title}>
+            <h4 className="m-0 text-sm font-bold">What does &ldquo;% likely off&rdquo; mean?</h4>
+            <p className="m-0">
               No forecast is certain, and the further ahead we look, the harder it is. The{' '}
-              <strong>% likely off</strong> figure (under Options) is a rough estimate of the chance
-              that the real value differs from the map by more than <strong>2 °C (about 3.6 °F)</strong>.
-              It has not been checked against weather stations, so treat it as a guide.
+              <strong>% likely off</strong> figure (by the time slider) is a rough estimate of the
+              chance that the real value differs from the map by more than{' '}
+              <strong>2 °C (about 3.6 °F)</strong>. It has not been checked against weather stations,
+              so treat it as a guide.
             </p>
-          </section>
-
-          <section className="flex items-start gap-2 rounded-xl bg-amber-500/15 p-3 text-xs text-amber-950 dark:text-amber-100">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div>
+            <p className="m-0 rounded-xl bg-amber-500/15 p-3 text-amber-950 dark:text-amber-100">
               <strong>Good to know:</strong> Tarsier is for planning your day, not for medical or
               safety decisions. A shaded sidewalk, a rooftop or an air-conditioned mall can feel very
               different from the map. If the weather service cannot be reached, Tarsier shows the last
               forecast it fetched, with the time, or shows no data. It never fills gaps with invented
               numbers. Heat levels follow PAGASA&rsquo;s published ranges, but Tarsier is not a PAGASA
               product. Please follow official advisories from PAGASA and your local government.
-            </div>
-          </section>
-
-          <section className="space-y-2" aria-labelledby="about-experts">
-            <div className="flex items-center gap-2">
-              <MapPin className="h-4 w-4 text-sky-700 dark:text-sky-400" aria-hidden="true" />
-              <h3 id="about-experts" className={`${H3} m-0`}>
-                For experts
-              </h3>
-            </div>
-            <p className="m-0 text-xs opacity-90">
-              Under Options you can switch the map to other measurements. They include the UTCI
-              feels-like index (Br&ouml;de et al., 2012), solar mean radiant temperature, wet-bulb
-              temperature (Stull, 2011), outdoor WBGT (a modelled screening estimate, not an
-              occupational safety instrument) and an urban heat island adjustment (Oke, 1982; Stewart
-              &amp; Oke, 2012). Forecast values are snapped to a fixed grid so colours stay steady when
-              you resize the window.
             </p>
-          </section>
+          </Section>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-black/10 px-5 py-3 text-xs dark:border-white/10">
-          <span className="opacity-65">Tarsier — Metro Manila heat map</span>
+        <div className="flex items-center justify-between gap-2 border-t border-black/10 px-4 py-2 text-xs dark:border-white/10">
+          <span className={MUTED}>Tarsier, a Metro Manila heat map</span>
           <button
             type="button"
             onClick={() => setAboutOpen(false)}
-            className="min-h-11 rounded-xl bg-slate-900 px-4 font-semibold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+            className="min-h-11 rounded-xl bg-slate-900 px-4 font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 dark:bg-slate-100 dark:text-slate-900"
           >
-            Back to Map
+            {COPY.about.back}
           </button>
         </div>
       </div>

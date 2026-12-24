@@ -11,6 +11,8 @@ import {
 } from '../thermal/constants';
 import { formatHeatIndex, formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
 import { COPY } from './copy';
+import { GreenSpacesList, GreenSpacesToggle, useGreenSpacesInView } from './GreenSpacesInView';
+import { HedgeMark } from './HedgeMark';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
@@ -62,6 +64,8 @@ export const LegendHUD: React.FC = () => {
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [stressKeyOpen, setStressKeyOpen] = useState(false);
+  const [greenOpen, setGreenOpen] = useState(false);
+  const greenSpaces = useGreenSpacesInView();
 
   const isGround = mapView === 'surface_heat';
   const isLevels = !isGround && activeMetric === 'heat_index';
@@ -135,8 +139,8 @@ export const LegendHUD: React.FC = () => {
       className={`pointer-events-auto w-full shrink-0 ${hasInspected ? 'max-md:hidden' : ''}`}
     >
       <div className="hc-panel rounded-2xl px-3 pt-1 pb-1.5">
-        {/* Header: the help button floats in the corner so the header stays two lines tall */}
-        <div className="relative min-h-8 pr-11">
+        {/* Header: the buttons float in the corner so the header stays two lines tall */}
+        <div className={`relative min-h-8 ${greenSpaces ? 'pr-20' : 'pr-11'}`}>
           <p className="m-0 text-xs leading-snug text-[var(--hc-text-muted)]">
             <span id="hc-legend-title" className="mr-1.5 text-sm leading-tight font-bold text-[var(--hc-text)]">
               {title}
@@ -145,6 +149,7 @@ export const LegendHUD: React.FC = () => {
               <span>{subtitle}</span>
             ) : (
               <span
+                className="inline-block"
                 id="hc-fine-status"
                 data-status={fineStatus}
                 role={fineStatus === 'ready' ? undefined : 'status'}
@@ -153,13 +158,26 @@ export const LegendHUD: React.FC = () => {
               </span>
             )}
           </p>
+          {greenSpaces && (
+            <GreenSpacesToggle
+              count={greenSpaces.length}
+              open={greenOpen}
+              onToggle={() => {
+                setGreenOpen((o) => !o);
+                setMoreOpen(false);
+              }}
+            />
+          )}
           <button
             id="hc-legend-more-toggle"
             type="button"
             aria-expanded={moreOpen}
             aria-label={moreOpen ? COPY.legend.lessInfo : COPY.legend.moreInfo}
             title={moreOpen ? COPY.legend.lessInfo : COPY.legend.moreInfo}
-            onClick={() => setMoreOpen((o) => !o)}
+            onClick={() => {
+              setMoreOpen((o) => !o);
+              setGreenOpen(false);
+            }}
             className={`absolute -top-2 -right-2 flex h-11 w-11 items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 ${focusRing}`}
           >
             <HelpCircle className="h-5 w-5" aria-hidden="true" />
@@ -338,12 +356,18 @@ export const LegendHUD: React.FC = () => {
 
         {/* More */}
         {moreOpen && (
-          <div id="hc-legend-more" className="hc-subtle-box mt-2 space-y-2 rounded-xl p-2.5 text-xs leading-relaxed">
+          <div
+            id="hc-legend-more"
+            className="hc-subtle-box hc-scrollbar mt-2 max-h-[34vh] space-y-2 overflow-y-auto rounded-xl p-2.5 text-xs leading-relaxed"
+          >
             {isLevels && (
               <ul className="m-0 list-none space-y-1 p-0">
                 {HEAT_INDEX_LEVELS.map((level) => (
                   <li key={level.id}>
                     <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}): {level.guidance}
+                    <span className="block text-[var(--hc-text-muted)] italic">
+                      {COPY.card.comparison(level.comparison)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -357,11 +381,7 @@ export const LegendHUD: React.FC = () => {
               className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-black/10 pt-2 dark:border-white/15"
             >
               <span className="flex items-center gap-1.5">
-                <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" aria-hidden="true">
-                  <rect x="1" y="1" width="14" height="14" rx="3" fill="#fff" stroke="#0B4F2A" strokeWidth="1.4" />
-                  <circle cx="8" cy="6.4" r="3" fill="#0B4F2A" />
-                  <rect x="7.4" y="9" width="1.2" height="3.4" fill="#0B4F2A" />
-                </svg>
+                <HedgeMark />
                 {COPY.legend.natureStrip.parks}
               </span>
               <span className="flex items-center gap-1.5">
@@ -411,6 +431,17 @@ export const LegendHUD: React.FC = () => {
               </div>
             )}
           </div>
+        )}
+
+        {greenOpen && greenSpaces && (
+          <GreenSpacesList
+            spaces={greenSpaces}
+            compact={hasInspected}
+            onGo={() => {
+              // On phones the open list hides most of the map, so make room for the place
+              if (window.matchMedia('(max-width: 767px)').matches) setGreenOpen(false);
+            }}
+          />
         )}
       </div>
     </aside>
