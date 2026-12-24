@@ -97,5 +97,7 @@ export interface BasemapAdapter {
   onViewportSettled(cb: (bounds: ViewportBounds) => void): () => void;
   onStyleReady(cb: () => void): () => void;
   onPointerMove(cb: (info: { lngLat: [number, number]; point: [number, number] } | null) => void): () => void;
-  onClick(cb: (lngLat: [number, number]) => void): () => void;
+  onClick(cb: (lngLat: [number, number], point: [number, number]) => void): () => void;
+  /** The view panned, zoomed, tilted or resized, so anything placed at a screen position is out of date. */
+  onViewChange(cb: () => void): () => void;
 }

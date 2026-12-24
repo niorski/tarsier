@@ -26,6 +26,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   // Verify core branding, canvas, legend, layers, and timeline render
   await expect(page.getByText('TARSIER')).toBeVisible();
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('#hc-legend-hud')).toBeVisible();
   // Expert controls are behind one button until asked for
   await expect(page.locator('#hc-uncertainty-badge')).toHaveCount(0);
@@ -69,6 +70,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
 
     // Click map -> the place card opens (level 2); one more tap opens the numbers (level 3)
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await page.click('#hc-peek-pin-btn');
     await expect(page.locator('#hc-inspector-card')).toBeVisible({ timeout: 5000 });
     await page.click('#hc-card-more-btn');
     await expect(page.locator('#hc-inspector-card')).toContainText('Going out');
@@ -81,6 +83,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
 
     // Click a second spot and pin to Compare -> CompareDrawer opens automatically
     await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.55);
+    await page.click('#hc-peek-pin-btn');
     await page.waitForTimeout(300);
     await page.click('#hc-card-more-btn');
     await page.click('#hc-pin-compare-btn');

@@ -160,7 +160,8 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
   private settledCbs = new Set<(bounds: ViewportBounds) => void>();
   private styleReadyCbs = new Set<() => void>();
   private moveCbs = new Set<(info: { lngLat: [number, number]; point: [number, number] } | null) => void>();
-  private clickCbs = new Set<(lngLat: [number, number]) => void>();
+  private clickCbs = new Set<(lngLat: [number, number], point: [number, number]) => void>();
+  private viewChangeCbs = new Set<() => void>();
 
   private boundListeners: Array<() => void> = [];
 
@@ -225,6 +226,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     this.styleReadyCbs.clear();
     this.moveCbs.clear();
     this.clickCbs.clear();
+    this.viewChangeCbs.clear();
     this.tileCache.clear();
     this.activePointers.clear();
 
@@ -484,7 +486,12 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
     return () => this.moveCbs.delete(cb);
   }
 
-  onClick(cb: (lngLat: [number, number]) => void): () => void {
+  onViewChange(cb: () => void): () => void {
+    this.viewChangeCbs.add(cb);
+    return () => this.viewChangeCbs.delete(cb);
+  }
+
+  onClick(cb: (lngLat: [number, number], point: [number, number]) => void): () => void {
     this.clickCbs.add(cb);
     return () => this.clickCbs.delete(cb);
   }
@@ -564,6 +571,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         this.pinchStartDist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
         this.pinchStartZoom = this.zoom;
         this.dragMoved = true;
+        this.viewChangeCbs.forEach((cb) => cb());
       }
     });
 
@@ -594,6 +602,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         this.dragLastX = x;
         this.dragLastY = y;
         if (Math.hypot(x - this.dragStartX, y - this.dragStartY) > 5) {
+          if (!this.dragMoved) this.viewChangeCbs.forEach((cb) => cb());
           this.dragMoved = true;
         }
         const worldSize = this.getWorldSize();
@@ -618,7 +627,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         canvas.style.cursor = 'grab';
         if (!this.dragMoved) {
           const lngLat = this.screenToLngLat(x, y);
-          this.clickCbs.forEach((cb) => cb(lngLat));
+          this.clickCbs.forEach((cb) => cb(lngLat, [x, y]));
         } else {
           this.emitViewportSettledSoon(120);
         }
@@ -647,6 +656,7 @@ export class Canvas2DFallbackAdapter implements BasemapAdapter {
         const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.zoom + zoomDelta));
         if (Math.abs(nextZoom - this.zoom) < 1e-4) return;
         this.zoom = nextZoom;
+        this.viewChangeCbs.forEach((cb) => cb());
 
         // Keep cursor coordinate anchored under the pointer
         const worldSize = this.getWorldSize();

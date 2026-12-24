@@ -124,7 +124,8 @@ Bottom ▼  Map Background
 - **On Pointer Move (`60 fps`, zero network calls):**
   - Convert cursor `(lng, lat)` to grid `(u, v)` in Mercator space and run `interpolateBilinear(activeGrid, u, v)`.
   - Update the cursor tooltip (`UTCI 35.8 °C • Strong Heat Stress`) AND move the live marker needle on `LegendHUD`.
-- **On Click / Tap:**
+- **On Click / Tap:** show the value at the spot (`MapPeek`), no pin and no network calls.
+- **On Pin ("Pin here" or "Pin a place" then a tap):**
   - Immediately open `InspectorCard` using interpolated grid values for all 7 metrics + 48h sparkline (zero perceived latency).
   - In parallel, fire a single-coordinate Open-Meteo request (`weight = 0.1` calls) for that exact `(lat, lon)` to refine the card with exact local elevation and un-interpolated hourly values.
 

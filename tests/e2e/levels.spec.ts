@@ -16,6 +16,8 @@ async function loadMap(page: Page, hash = START) {
   await expect(page.locator("#hc-map-canvas canvas")).toBeVisible({
     timeout: 15_000,
   });
+  // The canvas exists before the map listens to taps
+  await expect(page.getByText("Loading basemap…")).toHaveCount(0, { timeout: 15_000 });
   await expect
     .poll(() => counters.forecastOk, { timeout: 18_000 })
     .toBeGreaterThanOrEqual(1);
@@ -105,6 +107,54 @@ const PANELS = {
 };
 
 test.describe("Three levels of detail", () => {
+  test("a tap only reads the map; a pin is dropped when asked for", async ({
+    page,
+  }) => {
+    await loadMap(page);
+    const box = (await page.locator("#hc-map-canvas").boundingBox())!;
+    const tap = (fx: number, fy: number) =>
+      page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+    const card = page.locator("#hc-inspector-card");
+    const pins = page.locator(".hc-pin-marker");
+    const peek = page.locator("#hc-map-peek");
+
+    // A tap shows the number and leaves no pin
+    await tap(0.45, 0.5);
+    await expect(page.locator("#hc-peek-value")).toHaveText(/^\d+°C$/);
+    await expect(card).toHaveCount(0);
+    await expect(pins).toHaveCount(0);
+
+    // Moving the map clears the readout
+    await page.mouse.wheel(0, -200);
+    await expect(peek).toHaveCount(0);
+
+    // Pin mode can be cancelled, and then a tap still does not pin
+    await page.click("#hc-pin-btn");
+    await expect(page.locator("#hc-pin-btn")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#hc-pin-btn")).toHaveAttribute("aria-pressed", "false");
+    await tap(0.45, 0.5);
+    await expect(peek).toBeVisible();
+    await expect(pins).toHaveCount(0);
+
+    // Button, then tap: one pin, its card, and pin mode is off again
+    await page.click("#hc-pin-btn");
+    await tap(0.4, 0.45);
+    await expect(card).toBeVisible();
+    await expect(pins).toHaveCount(1);
+    const place = await card.innerText();
+
+    // Later taps leave the pin and its card alone
+    await tap(0.3, 0.55);
+    await expect(peek).toBeVisible();
+    await expect(pins).toHaveCount(1);
+    expect(await card.innerText()).toBe(place);
+
+    // Closing the card takes the pin away
+    await page.click("#hc-close-inspector-btn");
+    await expect(pins).toHaveCount(0);
+  });
+
   test("level 1 is a plain-word legend and time; level 2 is one tap; level 3 is a second tap", async ({
     page,
   }) => {
@@ -148,6 +198,7 @@ test.describe("Three levels of detail", () => {
 
     // Level 2
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await page.click("#hc-peek-pin-btn");
     const card = page.locator("#hc-inspector-card");
     await expect(card).toBeVisible({ timeout: 8000 });
     await expect(page.locator("#hc-inspector-place")).not.toHaveText("");
@@ -222,6 +273,7 @@ test.describe("Three levels of detail", () => {
     // Tapping shows where the spot ranks, not a temperature
     const box = (await page.locator("#hc-map-canvas").boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.48);
+    await page.click("#hc-peek-pin-btn");
     await expect(page.locator("#hc-inspector-card")).toBeVisible({
       timeout: 8000,
     });
@@ -365,6 +417,7 @@ test.describe("Layout without overlaps", () => {
           box.x + box.width * 0.55,
           box.y + box.height * 0.45,
         );
+        await page.click("#hc-peek-pin-btn");
         await expect(page.locator("#hc-inspector-card")).toBeVisible({
           timeout: 8000,
         });
@@ -408,6 +461,7 @@ test.describe("The card and the map stay in step", () => {
   const tap = async (page: Page, x = 700, y = 420) => {
     await page.mouse.move(x, y);
     await page.mouse.click(x, y);
+    await page.click("#hc-peek-pin-btn");
     await expect(page.locator("#hc-inspector-card")).toBeVisible();
     await page.waitForTimeout(400);
   };
