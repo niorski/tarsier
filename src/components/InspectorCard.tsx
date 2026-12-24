@@ -157,7 +157,7 @@ const PlaceCard: React.FC = () => {
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
 
-  const listingHours = useMapStore((s) => s.activityId !== null);
+  const listingHours = useMapStore((s) => s.activityId !== null || s.calendarOpen);
   // Level 3 is open for one place at a time; tapping a new place goes back to level 2.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);

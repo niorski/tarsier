@@ -7,6 +7,8 @@ import type { GreenSpaceKind } from '../map/BasemapAdapter';
 import type { FineReasonCode } from '../thermal/fineTypes';
 
 export const COPY = {
+  /** Shown on the map whenever 3D trees are */
+  solidTrees: '3D trees are for representation only. They do not reflect the actual existing vegetation.',
   layers: {
     groupLabel: 'What the map shows',
     feelsLike: 'Feels like',
@@ -76,7 +78,31 @@ export const COPY = {
     over: 'The usual hours for this are over today.',
     missing: 'The forecast does not cover this whole day yet.',
     noData: 'No forecast for this place right now.',
+    otherDay: 'Other day',
+    margin: (margin: string) => `Margin of error on this day: ${margin}.`,
     note: 'This is the heat in the shade only. Direct sun feels hotter, and rain is not checked.',
+  },
+  calendar: {
+    button: 'Plan ahead: two-week calendar',
+    title: 'Plan the next two weeks',
+    close: 'Close the calendar',
+    daysLabel: 'Days',
+    weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    dayLabel: (day: string, heat: string | null, margin: string | null) =>
+      heat ? `${day}: up to ${heat}${margin ? `, ${margin.replace('±', 'plus or minus ')}` : ''}` : `${day}: no forecast`,
+    hottest: 'Hottest',
+    coolest: 'Coolest',
+    around: (hour: string) => `about ${hour}`,
+    loading: 'Loading the two-week forecast…',
+    partial: 'Some days have no forecast right now.',
+    trust: {
+      forecast: 'Near enough to plan by.',
+      rough: 'A rough guide: check again closer to the day.',
+      season: 'Too far ahead to tell one day from another: treat it as usual for the season.',
+    },
+    marginNote:
+      '± is the margin of error: 8 of 10 past Metro Manila forecasts were within it. When they missed, it was usually hotter than forecast.',
+    noMargin: 'The margin of error has only been checked for Metro Manila.',
   },
   /** The line in the key: one spot of the map in everyday words */
   keySpot: {
@@ -100,6 +126,8 @@ export const COPY = {
     sliderLabel: 'Forecast time',
     play: 'Play the forecast through time',
     pause: 'Pause the forecast',
+    marginName: 'Margin of error',
+    marginHint: 'Margin of error for this day: 8 of 10 past Metro Manila forecasts were within it',
     syncing: 'Syncing…',
   },
   options: {
@@ -127,6 +155,8 @@ export const COPY = {
     bands: 'Colour bands',
     opacity: 'Colour strength',
     threeD: '3D buildings',
+    solidTreesHint:
+      '3D buildings also shows trees in 3D. They are for representation only and do not reflect the actual existing vegetation.',
     terrain: '3D terrain',
     basemap: 'Map style',
     on: 'On',
@@ -140,6 +170,7 @@ export const COPY = {
     export: 'Save map as a picture',
     about: 'About and sources',
     likelyOff: (pct: number) => `About ${pct}% chance this is off by more than 2°C`,
+    margin: (margin: string) => `Margin of error on this day: ${margin}.`,
     likelyOffInfo:
       'A rough guess, not checked against weather stations. The further ahead you look, the less sure the forecast is.',
   },
@@ -257,6 +288,7 @@ export const COPY = {
     close: 'Close comparison',
   },
   snapshot: {
+    margin: (margin: string) => `Margin of error for this day: ${margin}.`,
     likelyOff: (pct: number) => `About ${pct}% chance this is off by more than 2°C (rough guess)`,
     estimate: 'Neighbourhood detail is an estimate, not a measurement.',
     heatIslandOff: 'Heat island effect switched off.',

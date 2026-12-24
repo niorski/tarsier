@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { Flame, ThermometerSun, X } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { HEAT_INDEX_LEVELS } from '../thermal/constants';
-import { formatHeatLevelRange } from '../utils/format';
+import { FORECAST_MARGIN_C } from '../thermal/calendar';
+import { formatDeltaSize, formatHeatLevelRange, formatMargin } from '../utils/format';
 import { MUTED, Section } from './about/parts';
 import { SourcesSection } from './about/SourcesSection';
 import { UtciSection } from './about/UtciSection';
@@ -134,9 +135,15 @@ export const AboutModal: React.FC = () => {
             </p>
             <p className="m-0">
               Green spaces have a green outline and their name. Zoom in and you also see their trees,
-              as small green shapes. Only some of the trees are drawn, and the ground is never filled
+              as see-through green shapes. Only some of the trees are drawn, and the ground is never filled
               in, because the colour underneath always means heat. The outlines come from Overture
               Maps, built from OpenStreetMap.
+            </p>
+            <p id="hc-about-3d-trees" className="m-0">
+              With 3D buildings on, the trees stand up too. <strong>They are for representation only
+              and do not reflect the actual existing vegetation.</strong> Where they stand, how tall
+              and how wide they are follows a canopy height map from satellite pictures. The shapes,
+              such as palms or round crowns, are chosen for variety.
             </p>
           </Section>
 
@@ -251,13 +258,36 @@ export const AboutModal: React.FC = () => {
           <SourcesSection />
 
           <Section id={TOC.limits.id} title={TOC.limits.title}>
-            <h4 className="m-0 text-sm font-bold">What does &ldquo;% likely off&rdquo; mean?</h4>
+            <h4 className="m-0 text-sm font-bold">How far off can the forecast be?</h4>
+            <p id="hc-about-margin" className="m-0">
+              The <strong>±</strong> next to the time and in the calendar is the margin of error for
+              that day: about <strong>{formatMargin(FORECAST_MARGIN_C[0]!, tempUnit)} today</strong> and{' '}
+              <strong>{formatMargin(FORECAST_MARGIN_C[13]!, tempUnit)} in two weeks</strong>. We compared
+              past ECMWF forecasts from March 2024 to August 2025 with two Metro Manila weather
+              stations, at Ninoy Aquino airport and Science Garden in Quezon City. On 8 of 10 days, the
+              heat index was within this margin.
+            </p>
+            <ul className="m-0 list-disc space-y-1 pl-5">
+              <li>
+                <strong>Today and tomorrow:</strong> the forecast tells you more than the season alone
+                does.
+              </li>
+              <li>
+                <strong>From the third to the sixth day:</strong> a rough guide. Check again closer to the day.
+              </li>
+              <li>
+                <strong>From the seventh day on:</strong> the forecast was no better than knowing what is
+                usual for the season. Do not choose between two such days by a few degrees.
+              </li>
+              <li>
+                <strong>The forecast tends to run cool.</strong> On average the stations measured a heat
+                index about {formatDeltaSize(2, tempUnit, 0)} higher. Tarsier does not correct for this
+                yet, so plan for a little more heat than shown.
+              </li>
+            </ul>
             <p className="m-0">
-              No forecast is certain, and the further ahead we look, the harder it is. The{' '}
-              <strong>% likely off</strong> figure (by the time slider) is a rough estimate of the
-              chance that the real value differs from the map by more than{' '}
-              <strong>2 °C (about 3.6 °F)</strong>. It has not been checked against weather stations,
-              so treat it as a guide.
+              The margin was measured for the regional forecast. Neighbourhood detail adds its own
+              uncertainty, which has not been measured.
             </p>
             <p className="m-0 rounded-xl bg-amber-500/15 p-3 text-amber-950 dark:text-amber-100">
               <strong>Good to know:</strong> Tarsier is for planning your day, not for medical or

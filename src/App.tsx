@@ -17,12 +17,16 @@ import type { GeocodeMatch } from './data/geocoder';
 import type { BasemapAdapter } from './map/BasemapAdapter';
 import { useMapStore } from './store/useMapStore';
 import { COPY } from './components/copy';
+import { CalendarPanel } from './components/CalendarPanel';
+import { SolidTreesNote, solidTreesShown } from './components/SolidTreesNote';
+import { marginAt } from './utils/margin';
 import { heatLevelColors, scalarColor } from './thermal/colormaps';
 import { HEAT_INDEX_LEVELS, METRIC_METADATA } from './thermal/constants';
 import {
   exportMapSnapshotPNG,
   formatHeatLevelRange,
   formatLocalTimeFromLng,
+  formatMargin,
   formatMetricTick,
   type SnapshotKey,
 } from './utils/format';
@@ -46,10 +50,12 @@ function snapshotKey(): Pick<SnapshotKey, 'title' | 'notes' | 'blocks'> {
   const meta = METRIC_METADATA[s.activeMetric];
   const isLevels = s.activeMetric === 'heat_index';
   const utcMs = s.timestampsUtcMs[s.hourIndex];
+  const margin = isLevels && utcMs ? marginAt(s.viewportCenter, utcMs, s.referenceNowUtcMs) : null;
   const notes = [
     ...(isLevels ? [COPY.legend.feelsLikeSubtitle] : []),
     ...(utcMs ? [formatLocalTimeFromLng(utcMs, s.viewportCenter[0]).localLabel] : []),
-    COPY.snapshot.likelyOff(s.viewportMeanMissPct),
+    margin ? COPY.snapshot.margin(formatMargin(margin.marginC, s.tempUnit)) : COPY.snapshot.likelyOff(s.viewportMeanMissPct),
+    ...(solidTreesShown(s) ? [COPY.solidTrees] : []),
     ...(s.fineStatus === 'ready' ? [COPY.snapshot.estimate] : []),
     ...(s.uhiEnabled ? [] : [COPY.snapshot.heatIslandOff]),
     ...(s.exposureMode === 'shade' && !isLevels ? [COPY.snapshot.inShade] : []),
@@ -191,10 +197,12 @@ export const App: React.FC = () => {
             <PinButton />
             <InspectorCard />
             <BestTimePanel />
+            <CalendarPanel />
             <LegendHUD />
           </div>
           <TimeScrubber />
         </div>
+        <SolidTreesNote />
         <Attribution />
       </div>
 

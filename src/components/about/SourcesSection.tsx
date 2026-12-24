@@ -27,6 +27,17 @@ export const SourcesSection: React.FC = () => (
         </p>
         <p className="m-0">How sure the forecast is comes from ECMWF&rsquo;s 51-run ensemble.</p>
       </Item>
+      <Item title="Margin of error">
+        <p className="m-0">
+          Our own comparison of past forecasts (<Ext href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF
+          open data</Ext>, CC BY 4.0) with station readings (
+          <Ext href="https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database">
+            NOAA Integrated Surface Database
+          </Ext>
+          ). The method and full table are{' '}
+          <Ext href="https://github.com/niorski/tarsier/blob/main/docs/08-forecast-margin.md">published with the code</Ext>.
+        </p>
+      </Item>
       <Item title="Maps, buildings, water and roads">
         <p className="m-0">
           Street map and building shapes from{' '}

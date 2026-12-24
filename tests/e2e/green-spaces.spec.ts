@@ -180,3 +180,32 @@ test('a tower hides the trees and outline behind it, also after a style switch',
     expect(greenShare(await patch(page, tower, 16, 60))).toBeLessThan(0.01);
   }
 });
+
+test('trees stand up with 3D buildings, also on 3D terrain, with a disclaimer', async ({ page }) => {
+  await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  await page.goto('/#lat=14.6505&lng=121.0750&z=16.2', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const note = page.locator('#hc-solid-trees-note');
+  await expect(note).toHaveCount(0);
+
+  await page.click('#hc-options-btn');
+  await expect(page.locator('#hc-3d-trees-hint')).toContainText('do not reflect the actual existing vegetation');
+  await page.click('#hc-3d-btn');
+  await expect(note).toContainText('do not reflect the actual existing vegetation');
+  // Flat shadows are too faint to count as green: only standing trees do
+  const campus = { x: 260, y: 430 };
+  const green = async () => greenShare(await patch(page, campus, 300, 120));
+  await page.keyboard.press('Escape'); // the panel covers that spot
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.1);
+
+  await page.click('#hc-options-btn');
+  await page.click('#hc-terrain-btn');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  await expect.poll(green, { timeout: 30_000 }).toBeGreaterThan(0.1);
+
+  await page.click('#hc-options-btn');
+  await page.click('#hc-3d-btn');
+  await expect(note).toHaveCount(0);
+});

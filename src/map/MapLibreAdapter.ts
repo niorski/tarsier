@@ -52,6 +52,7 @@ import {
   TERRARIUM_DEM_TILES,
 } from './styles';
 import { TreeCanopyLayer } from './treeCanopyLayer';
+import { TreeSolidLayer } from './treeSolidLayer';
 import {
   extractNearbyBuildings,
   extractViewportBuildings,
@@ -119,6 +120,8 @@ export class MapLibreAdapter implements BasemapAdapter {
   private map: MapLibreMap | null = null;
   private scalarLayer = new ScalarFieldLayer();
   private treeLayer = new TreeCanopyLayer();
+  /** The same trees standing up, shown with the 3D buildings */
+  private solidTreeLayer = new TreeSolidLayer();
   private currentTheme: MapTheme = 'light';
   private styleTier: StyleTier = 'primary';
   private styleLoadedForCurrentTier = false;
@@ -538,6 +541,7 @@ export class MapLibreAdapter implements BasemapAdapter {
     if (this.map.getLayer(SHADOW_LAYER_ID)) {
       this.map.setLayoutProperty(SHADOW_LAYER_ID, 'visibility', enabled ? 'visible' : 'none');
     }
+    this.syncSolidTrees();
   }
 
   setTerrainEnabled(enabled: boolean): void {
@@ -611,6 +615,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   setTreeCanopies(trees: TreeCanopies | null): void {
     // The layer keeps the trees itself, across style switches too
     this.treeLayer.setTrees(trees);
+    this.solidTreeLayer.setTrees(trees);
   }
 
   /** Adds or refreshes the outlines, trees and names of green spaces on the current style. */
@@ -642,6 +647,11 @@ export class MapLibreAdapter implements BasemapAdapter {
         map.addLayer(this.treeLayer, aboveGreen);
         map.setLayoutProperty(this.treeLayer.id, 'visibility', this.naturalFeaturesVisible ? 'visible' : 'none');
       }
+      if (!map.getLayer(this.solidTreeLayer.id)) {
+        // Above the buildings in the stack; which one is in front is settled by depth
+        map.addLayer(this.solidTreeLayer, this.getFirstLabelLayerId(map));
+      }
+      this.syncSolidTrees();
       const firstPlaceLayerId = this.getFirstPlaceLabelLayerId(map);
       for (const spec of specs) {
         if (map.getLayer(spec.id)) continue;
@@ -677,7 +687,17 @@ export class MapLibreAdapter implements BasemapAdapter {
         this.map.setLayoutProperty(id, 'visibility', vis);
       }
     }
+    this.syncSolidTrees();
     if (this.styleLoadedForCurrentTier) this.syncBasemapParkNames();
+  }
+
+  /** Trees stand up only together with the 3D buildings. */
+  private syncSolidTrees(): void {
+    const on = this.is3D && this.naturalFeaturesVisible;
+    this.treeLayer.setUnderSolid(on);
+    if (this.map?.getLayer(this.solidTreeLayer.id)) {
+      this.map.setLayoutProperty(this.solidTreeLayer.id, 'visibility', on ? 'visible' : 'none');
+    }
   }
 
   setContours(geojson: ContourCollection | null, theme: MapTheme): void {
@@ -1252,6 +1272,7 @@ export class MapLibreAdapter implements BasemapAdapter {
         this.treeLayer.id,
         ...GREEN_OUTLINE_LAYER_IDS,
         BUILDING_3D_LAYER_ID,
+        this.solidTreeLayer.id,
         CONTOUR_LABEL_LAYER_ID,
       ];
       for (const id of stack) {

@@ -152,6 +152,7 @@ export function useThermalController(
   const treeCanopies = useMapStore((s) => s.treeCanopies);
   const inspected = useMapStore((s) => s.inspected);
   const activityId = useMapStore((s) => s.activityId);
+  const calendarOpen = useMapStore((s) => s.calendarOpen);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
   function sampleFromGrid(
@@ -299,10 +300,10 @@ export function useThermalController(
     return [];
   }
 
-  /** The place and hours behind the "best time" list: the pin, or else the middle of the map. */
+  /** The place and hours behind the calendar and the "best time" list: the pin, or else the middle of the map. */
   function refreshBestTime() {
-    const { activityId, inspected: pin, viewportCenter } = useMapStore.getState();
-    if (!activityId) return;
+    const { activityId, calendarOpen, inspected: pin, viewportCenter } = useMapStore.getState();
+    if (!activityId && !calendarOpen) return;
     const metro = metroDataRef.current;
     const named = pin && !/^-?\d/.test(pin.name) ? pin.name : null;
     useMapStore.setState({
@@ -1276,7 +1277,7 @@ export function useThermalController(
   // The list of best hours follows the activity and the pin
   useEffect(() => {
     refreshBestTime();
-  }, [activityId, inspected]);
+  }, [activityId, calendarOpen, inspected]);
 
   // Keep "why is it hotter here" in step with the selected hour
   useEffect(() => {

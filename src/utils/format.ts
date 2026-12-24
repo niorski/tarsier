@@ -93,6 +93,18 @@ export function formatFriendlyTime(utcMs: number, lng: number, nowUtcMs: number)
   return `${day}, ${formatHour(utcMs, lng)}`;
 }
 
+/** A local day in words: weekday "Sat", date "Dec 26" and the day of the month alone. */
+export function formatDay(utcMs: number, lng: number): { weekday: string; date: string; dateNumber: number } {
+  const local = new Date(utcMs + Math.round(lng / 15) * 3_600_000);
+  const part = (o: Intl.DateTimeFormatOptions) => local.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+  return { weekday: part({ weekday: 'short' }), date: part({ month: 'short', day: 'numeric' }), dateNumber: local.getUTCDate() };
+}
+
+/** Margin of error in whole degrees, e.g. "±5°C" */
+export function formatMargin(marginC: number, unit: TemperatureUnit): string {
+  return `±${Math.round(convertDeltaTempFromC(marginC, unit))}°${unit}`;
+}
+
 /** Local clock time in words, such as "7 AM". */
 export function formatHour(utcMs: number, lng: number): string {
   const local = new Date(utcMs + Math.round(lng / 15) * 3_600_000);

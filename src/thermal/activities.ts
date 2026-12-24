@@ -1,3 +1,5 @@
+import { localMidnightUtcMs } from './calendar';
+
 /** Something people plan around the heat. Hours are local whole hours, both ends included. */
 export interface Activity {
   id: string;
@@ -70,7 +72,6 @@ export interface DayRanking {
 }
 
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 
 /** Coolest first; equal hours stay in time order. Hours without a value are left out. */
 export function rankCoolest(hours: readonly HourHeat[]): HourHeat[] {
@@ -80,18 +81,17 @@ export function rankCoolest(hours: readonly HourHeat[]): HourHeat[] {
 }
 
 /**
- * Ranks an activity's hours on one local day (0 = today, 1 = tomorrow) from the coolest up.
+ * Ranks an activity's hours on one local day (0 = today, 1 = tomorrow, and so on) from the coolest up.
  * Hours that have ended are left out. Local time follows longitude, as everywhere in the app.
  */
 export function rankActivityDay(
   timeline: readonly HourHeat[],
   lng: number,
   activity: Pick<Activity, 'fromHour' | 'toHour'>,
-  dayOffset: 0 | 1,
+  dayOffset: number,
   nowUtcMs: number
 ): DayRanking {
-  const offsetMs = Math.round(lng / 15) * HOUR_MS;
-  const midnightUtcMs = Math.floor((nowUtcMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs + dayOffset * DAY_MS;
+  const midnightUtcMs = localMidnightUtcMs(lng, dayOffset, nowUtcMs);
   const byTime = new Map(timeline.map((h) => [h.utcMs, h.heatIndexC]));
   const wanted: HourHeat[] = [];
   for (let h = activity.fromHour; h <= activity.toHour; h++) {

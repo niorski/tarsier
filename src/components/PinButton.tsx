@@ -11,7 +11,7 @@ import { COPY } from './copy';
 export const PinButton: React.FC = () => {
   const isPlacingPin = useMapStore((s) => s.isPlacingPin);
   const setPlacingPin = useMapStore((s) => s.setPlacingPin);
-  const hasPin = useMapStore((s) => s.inspected !== null || s.activityId !== null);
+  const hasPin = useMapStore((s) => s.inspected !== null || s.activityId !== null || s.calendarOpen);
 
   useEffect(() => {
     document.getElementById('hc-map-canvas')?.classList.toggle('hc-placing-pin', isPlacingPin);

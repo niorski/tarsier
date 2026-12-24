@@ -63,7 +63,7 @@ export const LegendHUD: React.FC = () => {
   const weatherFetchedAtMs = useMapStore((s) => s.weatherFetchedAtMs);
   const fineStatus = useMapStore((s) => s.fineStatus);
   const surfaceHeatInfo = useMapStore((s) => s.surfaceHeatInfo);
-  const hasInspected = useMapStore((s) => s.inspected !== null || s.activityId !== null);
+  const hasInspected = useMapStore((s) => s.inspected !== null || s.activityId !== null || s.calendarOpen);
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [stressKeyOpen, setStressKeyOpen] = useState(false);

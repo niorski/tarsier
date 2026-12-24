@@ -246,6 +246,9 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
                 {COPY.options.terrain}
               </button>
             </div>
+            <p id="hc-3d-trees-hint" className="m-0 pb-1.5 text-xs leading-snug text-[var(--hc-text-muted)]">
+              {COPY.options.solidTreesHint}
+            </p>
             <div>
               <div className="mb-1 text-xs font-semibold text-[var(--hc-text-muted)]">{COPY.options.basemap}</div>
               <div className="grid grid-cols-2 gap-1.5">

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Clock, MapPin, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Clock, MapPin, X } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { ACTIVITIES, rankActivityDay, type HourHeat } from '../thermal/activities';
+import { dayGuide, localMidnightUtcMs } from '../thermal/calendar';
 import { heatLevelColors } from '../thermal/colormaps';
 import { classifyHeatIndex } from '../thermal/constants';
-import { formatHeatIndex, formatHour } from '../utils/format';
+import { formatDay, formatHeatIndex, formatHour, formatMargin } from '../utils/format';
+import { hasMarginAt } from '../utils/margin';
 import { COPY } from './copy';
 
 const TOP_HOURS = 3;
@@ -20,8 +22,12 @@ export const BestTimePanel: React.FC = () => {
 const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
   const place = useMapStore((s) => s.bestTimePlace);
   const setActivityId = useMapStore((s) => s.setActivityId);
+  const calendarOpen = useMapStore((s) => s.calendarOpen);
+  const setCalendarOpen = useMapStore((s) => s.setCalendarOpen);
+  const pickedDay = useMapStore((s) => s.planDay);
+  const setPickedDay = useMapStore((s) => s.setPlanDay);
   const setHourIndex = useMapStore((s) => s.setHourIndex);
-  const setMapView = useMapStore((s) => s.setMapView);
+  const setActiveMetric = useMapStore((s) => s.setActiveMetric);
   const setIsPlaying = useMapStore((s) => s.setIsPlaying);
   const timestamps = useMapStore((s) => s.timestampsUtcMs);
   const hourIndex = useMapStore((s) => s.hourIndex);
@@ -29,7 +35,6 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
 
-  const [pickedDay, setPickedDay] = useState<0 | 1 | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -42,14 +47,15 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
   }, []);
 
   const activity = ACTIVITIES.find((a) => a.id === activityId);
-  if (!activity) return null;
+  if (!activity || calendarOpen) return null;
 
   const lng = place?.lngLat[0] ?? 0;
   const timeline = place?.timeline ?? [];
   const hasForecast = timeline.some((h) => Number.isFinite(h.heatIndexC));
   const days = ([0, 1] as const).map((d) => rankActivityDay(timeline, lng, activity, d, now));
   const day = pickedDay ?? (days[0]!.status !== 'ready' && days[1]!.status === 'ready' ? 1 : 0);
-  const ranking = days[day]!;
+  const ranking = day < 2 ? days[day]! : rankActivityDay(timeline, lng, activity, day, now);
+  const guide = place && hasMarginAt(place.lngLat) ? dayGuide(day) : null;
   const shown = showAll ? ranking.hours : ranking.hours.slice(0, TOP_HOURS);
   const coolestLevel = ranking.hours[0] ? classifyHeatIndex(ranking.hours[0].heatIndexC) : null;
   const dangerous = coolestLevel?.id === 'danger' || coolestLevel?.id === 'extreme_danger';
@@ -59,7 +65,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
     const index = Array.from(timestamps).indexOf(hour.utcMs);
     if (index < 0) return;
     setIsPlaying(false);
-    setMapView('feels_like');
+    setActiveMetric('heat_index'); // the numbers listed here, whatever layer was on
     setHourIndex(index);
   };
 
@@ -110,7 +116,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
         <div
           role="group"
           aria-label={COPY.bestTime.dayLabel}
-          className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-black/5 p-0.5 dark:bg-white/5"
+          className="mt-1.5 grid grid-cols-[1fr_1fr_1.2fr] gap-1 rounded-xl bg-black/5 p-0.5 dark:bg-white/5"
         >
           {([0, 1] as const).map((d) => (
             <button
@@ -129,6 +135,20 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
               {COPY.bestTime.days[d]}
             </button>
           ))}
+          <button
+            id="hc-best-time-other-day"
+            type="button"
+            aria-pressed={day > 1}
+            onClick={() => setCalendarOpen(true)}
+            className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-1 text-sm font-bold transition ${focusRing} ${
+              day > 1
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {day > 1 ? formatDay(localMidnightUtcMs(lng, day, now), lng).date : COPY.bestTime.otherDay}
+          </button>
         </div>
 
         {message ? (
@@ -204,6 +224,12 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
               </div>
             )}
           </>
+        )}
+        {guide && !message && (
+          <p id="hc-best-time-margin" className="m-0 mt-1 text-xs leading-snug font-semibold">
+            {COPY.bestTime.margin(formatMargin(guide.marginC, tempUnit))}
+            {guide.trust === 'forecast' ? '' : ` ${COPY.calendar.trust[guide.trust]}`}
+          </p>
         )}
         <p className="m-0 mt-1 text-xs leading-snug text-[var(--hc-text-muted)]">{COPY.bestTime.note}</p>
       </div>

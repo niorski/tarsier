@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TreeCanopies } from '../../src/map/BasemapAdapter';
 import {
+  CROWN,
+  crownShape,
   crownTone,
   drawnRadius,
   minCrownPx,
@@ -10,7 +12,8 @@ import {
   TREE_FLOATS,
   TREES_FROM_ZOOM,
 } from '../../src/map/treeCanopies';
-import { cellMatrix } from '../../src/map/treeCanopyLayer';
+import { cellMatrix, solidShare, TREE_OPACITY } from '../../src/map/treeCanopyLayer';
+import { treeMesh } from '../../src/map/treeSolidLayer';
 
 const LAT = 14.7;
 const mpp = (zoom: number) => (40_075_016.686 * Math.cos((LAT * Math.PI) / 180)) / (512 * 2 ** zoom);
@@ -92,6 +95,34 @@ describe('trees in green spaces', () => {
     expect(crownTone(6)).toBeGreaterThan(crownTone(12));
   });
 
+  it('mixes all five shapes, with none taking over, and keeps shrubs low', () => {
+    const r = random(11);
+    const seen = new Map<number, number>();
+    const n = 5000;
+    // Sizes as they are in the data: 3 to 24 m tall, crowns 4 to 11 m in radius
+    for (let i = 0; i < n; i++) {
+      const shape = crownShape(3 + 21 * r(), 4 + 7 * r() ** 2, r());
+      seen.set(shape, (seen.get(shape) ?? 0) + 1);
+    }
+    expect([...seen.keys()].sort()).toEqual(Object.values(CROWN).sort());
+    for (const count of seen.values()) expect(count / n).toBeLessThan(0.4);
+    for (let i = 0; i < 100; i++) {
+      expect([CROWN.clump, CROWN.round]).toContain(crownShape(4, 4, r()));
+      expect(crownShape(20, 4, r())).not.toBe(CROWN.broad);
+    }
+  });
+
+  it('is see-through, and stands up where the 3D buildings begin', () => {
+    expect(TREE_OPACITY).toBeCloseTo(0.7);
+    expect([13, 14, 14.25, 14.5, 18].map(solidShare)).toEqual([0, 0, 0.5, 1, 1]);
+  });
+
+  it('has a closed 3D shape whose triangles all point at real corners', () => {
+    const { points, triangles } = treeMesh();
+    expect(triangles.length % 3).toBe(0);
+    expect(Math.max(...triangles)).toBeLessThan(points.length / 4);
+  });
+
   const trees: TreeCanopies = {
     count: 3,
     lng: Float64Array.from([121.0751, 121.0752, 121.2]),
@@ -107,6 +138,8 @@ describe('trees in green spaces', () => {
     expect(packed).toHaveLength(2 * TREE_FLOATS);
     expect(packed[3]).toBeGreaterThan(packed[TREE_FLOATS + 3]!);
     expect(packTreeCell(trees, cells[0]!)).toEqual(packed);
+    // The tallest is drawn last and keeps its height, in the same stretched metres as its radius
+    expect(packed[TREE_FLOATS + 6]! / packed[TREE_FLOATS + 2]!).toBeCloseTo(18 / 6, 3);
   });
 
   it('places crowns to within a few centimetres although GPU numbers are coarse', () => {
