@@ -88,8 +88,8 @@ export const UtciSection: React.FC<{ tempUnit: TemperatureUnit }> = ({ tempUnit 
       </p>
       <p className="m-0">
         Where the ingredients come from: air temperature, humidity and wind come from the weather
-        forecast. Nobody forecasts radiant heat, so <strong>Tarsier estimates it</strong> from the
-        forecast sunshine and cloud, how high the sun is, and simple assumptions about how warm the
+        forecast. The weather feed Tarsier uses does not include radiant heat, so{' '}
+        <strong>Tarsier estimates it</strong> from the forecast sunshine and cloud, how high the sun is, and simple assumptions about how warm the
         sky, the ground and nearby walls are. With the heat island effect on, buildings, pavement and
         greenery also nudge these inputs. The wind is the forecast wind above the city, not the
         breeze on your own street.
@@ -150,7 +150,7 @@ export const UtciSection: React.FC<{ tempUnit: TemperatureUnit }> = ({ tempUnit 
         tool. Children, older people, people who are ill and people working hard can be in trouble
         sooner. The formula only works within set ranges (for example air from {t(-50)} to {t(50)}).
         Tarsier keeps inputs inside those ranges and marks values that had to be forced in as
-        unreliable.
+        unreliable. Very still air is simply treated as a wind of 0.5 metres per second.
       </p>
     </Section>
   );

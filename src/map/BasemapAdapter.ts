@@ -51,6 +51,8 @@ export interface GreenSpaceFeature {
     areaHa: number;
     /** A point inside the shape, for its name */
     labelPoint: [number, number];
+    /** Set only where another place has the same name */
+    city?: string;
   };
   geometry:
     | { type: 'Polygon'; coordinates: number[][][] }

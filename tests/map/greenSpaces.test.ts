@@ -110,6 +110,46 @@ describe('green space map data', () => {
     expect(small.map((f) => f.properties!.place)).toEqual(['below', 'inside']);
   });
 
+  it('moves a name above, then inside, rather than onto a neighbour', () => {
+    const placesOf = (...neighbours: GreenSpaceFeature[]) =>
+      buildGreenSpaceMapData(collection(place('a', [box(0, 0, 60, 60)], 0.4), ...neighbours))
+        .names.features.filter((f) => f.properties!.name === 'Park a')
+        .map((f) => f.properties!.place);
+    const below = place('south', [box(-400, -420, 900, 400)], 36);
+    const above = place('north', [box(-400, 80, 900, 400)], 36);
+    expect(placesOf(below)).toEqual(['above', 'inside']);
+    expect(placesOf(below, above)).toEqual(['inside']);
+    // A campus around the place is no reason to move
+    expect(placesOf(place('campus', [box(-900, -900, 2000, 2000)], 400, 'campus'))).toEqual(['below', 'inside']);
+  });
+
+  it('never prints a shipped name in the middle of another place', () => {
+    const file = join(process.cwd(), 'public/data/metro-manila/green-spaces.geojson');
+    const shipped = JSON.parse(readFileSync(file, 'utf8')) as GreenSpaceCollection;
+    const rings = shipped.features.map((f) => ({
+      f,
+      outer: f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]!] : f.geometry.coordinates.map((p) => p[0]!),
+    }));
+    const within = (ring: number[][], x: number, y: number) =>
+      ring.reduce((odd, [xi, yi], i) => {
+        const [xj, yj] = ring[(i || ring.length) - 1]!;
+        return yi! > y !== yj! > y && x < ((xj! - xi!) * (y - yi!)) / (yj! - yi!) + xi! ? !odd : odd;
+      }, false);
+    const at = (x: number, y: number) =>
+      rings.filter((r) => r.outer.some((o) => within(o, x, y))).map((r) => r.f.properties.name);
+    const wrong: string[] = [];
+    for (const n of buildGreenSpaceMapData(shipped).names.features) {
+      const { name, place: where, from } = n.properties!;
+      if (where === 'inside') continue;
+      const [x, y] = n.geometry.coordinates as [number, number];
+      const middle = ((where === 'below' ? -30 : 30) * 360) / (512 * 2 ** from);
+      const own = at(...shipped.features.find((f) => f.properties.name === name)!.properties.labelPoint);
+      const hit = at(x, y + middle).filter((o) => !own.includes(o));
+      if (hit.length) wrong.push(`${name} on ${hit.join(', ')} at zoom ${from}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('handles no data', () => {
     expect(buildGreenSpaceMapData(null).outlines.features).toEqual([]);
     expect(greenSpaceRings(null)).toEqual([]);

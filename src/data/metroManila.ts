@@ -161,6 +161,35 @@ async function fetchGzipped(url: string): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** null when it cannot load, or when the browser still holds a manifest from before green spaces */
+async function loadGreenSpaces(
+  manifest: Partial<MetroManilaManifest>,
+  baseUrl: string
+): Promise<GreenSpaceCollection | null> {
+  if (!manifest.greenSpaces) return null;
+  try {
+    return (await (await fetchOk(baseUrl + manifest.greenSpaces.file)).json()) as GreenSpaceCollection;
+  } catch {
+    return null;
+  }
+}
+
+/** Places that share their name with another one get their city, so lists can tell them apart. */
+export function nameCitiesOfTwins(
+  greenSpaces: GreenSpaceCollection,
+  cities: CityBoundaryCollection
+): GreenSpaceCollection {
+  const count = new Map<string, number>();
+  for (const { properties: p } of greenSpaces.features) count.set(p.name, (count.get(p.name) ?? 0) + 1);
+  return {
+    ...greenSpaces,
+    features: greenSpaces.features.map((f) => {
+      const city = count.get(f.properties.name)! > 1 ? findCityName(cities, ...f.properties.labelPoint) : null;
+      return city ? { ...f, properties: { ...f.properties, city } } : f;
+    }),
+  };
+}
+
 let pending: Promise<MetroManilaData> | null = null;
 
 /** Loads the neighbourhood data once; a failed load can be retried by calling again. */
@@ -173,16 +202,14 @@ export function loadMetroManila(
       fetchGzipped(baseUrl + manifest.land.file),
       fetchGzipped(baseUrl + manifest.surfaceHeat.file),
       fetchOk(baseUrl + manifest.cities.file).then((r) => r.json() as Promise<CityBoundaryCollection>),
-      fetchOk(baseUrl + manifest.greenSpaces.file)
-        .then((r) => r.json() as Promise<GreenSpaceCollection>)
-        .catch(() => null),
+      loadGreenSpaces(manifest, baseUrl),
     ]);
     return {
       manifest,
       land: decodeLand(manifest, land),
       surfaceHeat: decodeSurfaceHeat(manifest, heat),
       cities,
-      greenSpaces,
+      greenSpaces: greenSpaces && nameCitiesOfTwins(greenSpaces, cities),
     };
   })().catch((err: unknown) => {
     pending = null;

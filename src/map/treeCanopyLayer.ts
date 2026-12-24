@@ -107,6 +107,8 @@ export class TreeCanopyLayer implements CustomLayerInterface {
   readonly id = 'tarsier-green-trees';
   readonly type = 'custom' as const;
   readonly renderingMode = '2d' as const;
+  /** With 3D terrain on, the map redraws its ground tiles only when this changes. */
+  terrainTileRevision = 1;
 
   private map: MapLibreMap | null = null;
   private program: WebGLProgram | null = null;
@@ -121,6 +123,7 @@ export class TreeCanopyLayer implements CustomLayerInterface {
     this.trees = trees;
     this.stale.push(...this.cells);
     this.cells = trees ? treeCells(trees).map((c) => ({ ...c, packed: null, vao: null, buffer: null })) : [];
+    this.terrainTileRevision++;
     this.map?.triggerRepaint();
   }
 
@@ -259,7 +262,10 @@ export class TreeCanopyLayer implements CustomLayerInterface {
     gl.useProgram(prevProgram);
     if (prevCull) gl.enable(gl.CULL_FACE);
     if (prevDepth) gl.enable(gl.DEPTH_TEST);
-    if (waiting) map.triggerRepaint();
+    if (waiting) {
+      this.terrainTileRevision++;
+      map.triggerRepaint();
+    }
   }
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {

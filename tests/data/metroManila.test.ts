@@ -3,8 +3,9 @@ import {
   decodeLand,
   decodeSurfaceHeat,
   findCityName,
+  nameCitiesOfTwins,
   type MetroManilaManifest, decodeTrees } from '../../src/data/metroManila';
-import type { CityBoundaryCollection } from '../../src/map/BasemapAdapter';
+import type { CityBoundaryCollection, GreenSpaceCollection } from '../../src/map/BasemapAdapter';
 
 const manifest: MetroManilaManifest = {
   version: 1,
@@ -97,5 +98,32 @@ describe('decodeTrees', () => {
     expect(() => decodeTrees(new Uint8Array(40))).toThrow(/Not a tree file/);
     expect(() => decodeTrees(file().slice(0, -6))).toThrow(/lists 3 trees but holds 2/);
     expect(() => decodeTrees(file().slice(0, 20))).toThrow();
+  });
+});
+
+describe('nameCitiesOfTwins', () => {
+  it('adds the city only to places that share a name', () => {
+    const square = (x: number) => [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 1], [x, 0]]];
+    const cities = {
+      type: 'FeatureCollection',
+      features: ['Taguig', 'Makati'].map((name, i) => ({
+        type: 'Feature',
+        properties: { name },
+        geometry: { type: 'Polygon', coordinates: square(i) },
+      })),
+    } as unknown as CityBoundaryCollection;
+    const spaces = {
+      type: 'FeatureCollection',
+      features: [['Rose', 0.5], ['Rose', 1.5], ['Lily', 0.2]].map(([name, x]) => ({
+        type: 'Feature',
+        properties: { id: `${name}${x}`, name, kind: 'park', areaHa: 1, labelPoint: [x, 0.5] },
+        geometry: { type: 'Polygon', coordinates: square(Number(x)) },
+      })),
+    } as unknown as GreenSpaceCollection;
+    expect(nameCitiesOfTwins(spaces, cities).features.map((f) => f.properties.city)).toEqual([
+      'Taguig',
+      'Makati',
+      undefined,
+    ]);
   });
 });

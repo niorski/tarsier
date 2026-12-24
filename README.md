@@ -59,6 +59,7 @@ The app's **About** page explains how to read the map and how UTCI is worked out
 | Weather | [Open-Meteo](https://open-meteo.com/) ([ECMWF model](https://open-meteo.com/en/docs/ecmwf-api), [ensemble](https://open-meteo.com/en/docs/ensemble-api)), [ECMWF](https://www.ecmwf.int/) | CC BY 4.0 |
 | Map, buildings, roads | [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) | ODbL |
 | Green space outlines | [Overture Maps](https://overturemaps.org/) ([attribution](https://docs.overturemaps.org/attribution/)), from OpenStreetMap | ODbL |
+| Trees in green spaces | [Meta and WRI canopy height maps v2](https://registry.opendata.aws/dataforgood-fb-forestsv2/), imagery © 2016 Vantor | CC BY 4.0 |
 | Greenery, water, built-up land | [ESA WorldCover 2021](https://esa-worldcover.org/en) | CC BY 4.0 |
 | Ground heat | [Landsat 8](https://www.usgs.gov/landsat-missions/landsat-8), USGS and NASA | Public domain |
 | City outlines | [NAMRIA and PSA through OCHA](https://data.humdata.org/dataset/cod-ab-phl), via [faeldon/philippines-json-maps](https://github.com/faeldon/philippines-json-maps) | CC BY-IGO, MIT |

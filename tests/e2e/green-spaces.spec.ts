@@ -107,6 +107,8 @@ test('a park has a green outline and a name but no fill, and the toggle hides th
 
   expect(changedShare(on.edge, await patch(page, edge, 16, 16))).toBeGreaterThan(0.2);
   expect(changedShare(on.name, await patch(page, name, ...NAME_AREA))).toBeGreaterThan(0.015);
+  // The Circle is full of trees, so this patch is empty only if they were not drawn
+  expect(greenShare(on.inside)).toBeGreaterThan(0.04);
   // Trees may cover part of the ground, but most of the heat stays visible: there is no fill
   expect(changedShare(on.inside, await patch(page, inside, 90, 90))).toBeLessThan(0.45);
 

@@ -106,6 +106,7 @@ export const App: React.FC = () => {
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('input, textarea, select')) return;
       const s = useMapStore.getState();
+      if (s.isAboutOpen) return; // the page covers the map: leave its keys to scrolling
       if (e.code === 'Space') {
         // Space presses the focused button or link, as everywhere else
         if (target?.closest('button, a, summary, [role="button"]')) return;

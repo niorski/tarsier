@@ -48,7 +48,7 @@ KIND_BY_CLASS = {
 # Places of other classes (campuses, clubs, plazas, lawns) that are green on the ground: name -> kind
 ALSO_INCLUDE = {name: 'campus' for name in (
     'University of the Philippines Diliman', 'Ateneo de Manila University', 'Miriam College',
-    'De La Salle Araneta University', 'Far Eastern University Diliman', 'School of the Holy Spirit',
+    'De La Salle Araneta University', 'School of the Holy Spirit',
     'Sacred Heart Novitiate & Retreat House', 'Oblates of Mary Immaculate Retreat House',
     'Christ the King Mission Seminary',
 )} | {name: 'park' for name in (
@@ -73,6 +73,7 @@ EXCLUDE = {
     'Glorieta Park', 'Pugad Lawin Shrine and Leisure Park', 'Paoville Park',
     'Hillsborough Aqua Park', 'Museo Pambata', 'Crocodile Park Manila', 'Malabon Zoo',
     'Las Piñas Golf Range', 'Manila Baywalk', 'Terrace Gardens', 'Southlinks Golf Club',
+    'Corazon Aquino Democratic Space', 'Far Eastern University Diliman',
     # Strips too narrow to outline
     'Green Corridor', 'Spectrum Linear Park', 'T.S. Cruz Alley Park',
     'Tripa de Gallina Linear Park', 'Guadalupe Linear Park',

@@ -1263,7 +1263,12 @@ export class MapLibreAdapter implements BasemapAdapter {
 
   private syncTerrain(): void {
     const map = this.map;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map) return;
+    if (!map.isStyleLoaded()) {
+      // Also the case while tiles load: try again once the map has settled
+      if (this.terrainEnabled !== Boolean(map.getTerrain())) map.once('idle', () => this.syncTerrain());
+      return;
+    }
     try {
       if (this.terrainEnabled) {
         // Lazy-load AWS Terrarium DEM tiles ONLY when the user turns on 3D Terrain

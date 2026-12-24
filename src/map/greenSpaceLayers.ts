@@ -92,26 +92,61 @@ export function nameZoom(areaHa: number): number {
   return 15;
 }
 
-/** A name sits inside once there is this much room (px from the middle to the side), else below. */
+/** A name sits inside once there is this much room (px from the middle to the side), else beside. */
 const NAME_INSIDE_PX = 74;
+/** Ground a name set below or above a place may cover, in px from the place's edge. */
+const NAME_HALF_WIDTH_PX = 60;
+const NAME_HEIGHT_PX = 58;
+
+type NamePlace = 'inside' | 'below' | 'above';
+
+/** Whether a name next to the edge point would sit on one of these places, and seem to be its name. */
+function landsOn(others: GreenSpaceFeature[], edge: [number, number], place: NamePlace, zoom: number): boolean {
+  const degLat = metresPerPixel(zoom, edge[1]) / M_PER_DEG;
+  const degLng = degLat / Math.cos((edge[1] * Math.PI) / 180);
+  const away = place === 'below' ? -1 : 1;
+  for (const o of others) {
+    for (let i = -4; i <= 4; i++) {
+      for (let j = 1; j <= 4; j++) {
+        const lng = edge[0] + (i / 4) * NAME_HALF_WIDTH_PX * degLng;
+        const lat = edge[1] + away * (j / 4) * NAME_HEIGHT_PX * degLat;
+        if (contains(o, [lng, lat])) return true;
+      }
+    }
+  }
+  return false;
+}
 
 function namesFor(
   f: GreenSpaceFeature,
   halfWidthM: number,
-  south: [number, number]
+  south: [number, number],
+  north: [number, number],
+  all: GreenSpaceFeature[]
 ): Array<GeoJSON.Feature<GeoJSON.Point>> {
   const { name, areaHa, labelPoint } = f.properties;
   const from = nameZoom(areaHa);
   const mppAtZero = metresPerPixel(0, labelPoint[1]);
   const inside = Math.max(from, Math.ceil(Math.log2((NAME_INSIDE_PX * mppAtZero) / Math.max(halfWidthM, 1))));
-  const at = (place: 'inside' | 'below', coordinates: [number, number], a: number, b: number) => ({
-    type: 'Feature' as const,
-    properties: { name, areaHa, place, from: a, until: b },
-    geometry: { type: 'Point' as const, coordinates },
-  });
+  const spots = { below: south, above: north, inside: labelPoint };
+  // The place itself and anything around it are not mistaken for another place
+  const others = all.filter((o) => o !== f && !contains(o, labelPoint));
   const out: Array<GeoJSON.Feature<GeoJSON.Point>> = [];
-  if (inside > from) out.push(at('below', south, from, inside));
-  out.push(at('inside', labelPoint, inside, 99));
+  const add = (place: NamePlace, a: number, b: number) => {
+    const last = out[out.length - 1]?.properties;
+    if (last?.place === place) last.until = b;
+    else {
+      out.push({
+        type: 'Feature',
+        properties: { name, areaHa, place, from: a, until: b },
+        geometry: { type: 'Point', coordinates: spots[place] },
+      });
+    }
+  };
+  for (let z = from; z < inside; z++) {
+    add((['below', 'above'] as const).find((p) => !landsOn(others, spots[p], p, z)) ?? 'inside', z, z + 1);
+  }
+  add('inside', inside, 99);
   return out;
 }
 
@@ -177,6 +212,7 @@ export function buildGreenSpaceMapData(collection: GreenSpaceCollection | null):
     const { id, areaHa } = f.properties;
     let widest = 0;
     let south: [number, number] = f.properties.labelPoint;
+    let north = south;
     let southOf = 0;
     for (const polygon of polygonsOf(f)) {
       const { rings, outerArea, halfWidthM: half } = measurePolygon(polygon);
@@ -185,6 +221,7 @@ export function buildGreenSpaceMapData(collection: GreenSpaceCollection | null):
         southOf = outerArea;
         widest = half;
         south = polygon[0]!.reduce((low, c) => (c[1]! < low[1]! ? c : low)) as [number, number];
+        north = polygon[0]!.reduce((top, c) => (c[1]! > top[1]! ? c : top)) as [number, number];
       }
       rings.forEach((ring, i) => {
         // The gaps inside a place (a building, a pond) get a lighter line
@@ -200,7 +237,7 @@ export function buildGreenSpaceMapData(collection: GreenSpaceCollection | null):
         });
       });
     }
-    names.push(...namesFor(f, widest, south));
+    names.push(...namesFor(f, widest, south, north, features));
   }
   return {
     outlines: { type: 'FeatureCollection', features: outlines },
@@ -293,6 +330,8 @@ export function buildGreenSpaceLayers(options: {
           ['get', 'place'],
           'below',
           ['literal', ['top', [0, 0.8], 'top-left', [-1.5, 0.8], 'top-right', [1.5, 0.8]]],
+          'above',
+          ['literal', ['bottom', [0, -0.8], 'bottom-left', [-1.5, -0.8], 'bottom-right', [1.5, -0.8]]],
           ['literal', ['center', [0, 0], 'top', [0, 1.5], 'bottom', [0, -1.5]]],
         ],
         'text-padding': 6,

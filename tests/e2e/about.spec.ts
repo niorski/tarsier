@@ -130,3 +130,16 @@ for (const [width, height] of [
     expect(placing.x).toBeGreaterThanOrEqual(0);
   });
 }
+
+test('map shortcuts rest while the page is open', async ({ page }) => {
+  await open(page, 1280, 800);
+  await page.click('#hc-about-header-btn');
+  await expect(modal(page)).toBeVisible();
+  const url = page.url();
+  await modal(page).getByRole('heading', { name: 'How UTCI is worked out' }).click();
+  for (const key of ['Space', 'u', '3']) await page.keyboard.press(key);
+  await page.waitForTimeout(600);
+  expect(page.url()).toBe(url);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Play/ }).first()).toBeVisible();
+});

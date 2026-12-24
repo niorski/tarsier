@@ -104,6 +104,7 @@ export const GreenSpacesList: React.FC<ListProps> = ({ spaces, compact, onGo }) 
                   <span className="text-sm font-semibold">{f.properties.name}</span>
                   <span className="text-xs text-[var(--hc-text-muted)]">
                     {COPY.greenSpaces.kinds[f.properties.kind]}
+                    {f.properties.city && `, ${f.properties.city}`}
                   </span>
                 </button>
               </li>

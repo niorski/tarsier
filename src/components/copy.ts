@@ -228,7 +228,7 @@ export const COPY = {
     heatIslandOff: 'Heat island effect switched off.',
     inShade: 'Calculated for the shade.',
     credits:
-      '© OpenStreetMap contributors, OpenFreeMap, CARTO, Esri · Weather: Open-Meteo, ECMWF (CC BY 4.0) · ESA WorldCover 2021 · Landsat 8, USGS/NASA · Tarsier is not an official PAGASA product',
+      '© OpenStreetMap contributors, OpenFreeMap, Overture Maps, CARTO, Esri · Trees: Meta and WRI canopy heights (CC BY 4.0), imagery © 2016 Vantor · Weather: Open-Meteo, ECMWF (CC BY 4.0) · ESA WorldCover 2021 · Landsat 8, USGS/NASA · Tarsier is not an official PAGASA product',
   },
 } as const;
 

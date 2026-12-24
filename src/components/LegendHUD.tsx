@@ -439,7 +439,9 @@ export const LegendHUD: React.FC = () => {
             compact={hasInspected}
             onGo={() => {
               // On phones the open list hides most of the map, so make room for the place
-              if (window.matchMedia('(max-width: 767px)').matches) setGreenOpen(false);
+              if (!window.matchMedia('(max-width: 767px)').matches) return;
+              setGreenOpen(false);
+              document.getElementById('hc-green-list-toggle')?.focus();
             }}
           />
         )}
