@@ -141,7 +141,7 @@ export interface TreeCell {
 }
 
 export const TREE_FLOATS = 6;
-const CELL = 1 / 2 ** 15; // about 1.2 km
+const CELL = 1 / 2 ** 16; // about 600 m
 
 const mercX = (lng: number) => (lng + 180) / 360;
 const mercY = (lat: number) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2;

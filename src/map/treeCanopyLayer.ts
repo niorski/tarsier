@@ -62,7 +62,7 @@ in float v_alpha;
 flat in float v_random;
 out vec4 color;
 
-const vec3 DEEP = vec3(0.063, 0.322, 0.200);
+const vec3 DEEP = vec3(0.106, 0.357, 0.220);
 const vec3 MIDDLE = vec3(0.239, 0.561, 0.298);
 const vec3 FRESH = vec3(0.698, 0.855, 0.463);
 
@@ -82,7 +82,7 @@ void main() {
   // One smooth ombre across the crown, fresher towards the light
   float t = clamp(0.06 + 0.88 * v_tone + 0.17 * dot(v_p, vec2(-0.5, -0.86)), 0.0, 1.0);
   vec3 green = t < 0.5 ? mix(DEEP, MIDDLE, t * 2.0) : mix(MIDDLE, FRESH, t * 2.0 - 1.0);
-  float alpha = cover * v_alpha * 0.86;
+  float alpha = cover * v_alpha * 0.97;
   color = vec4(green * alpha, alpha);
 }
 `;
