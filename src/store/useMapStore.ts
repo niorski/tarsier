@@ -80,7 +80,8 @@ interface InitialUrlParams {
 function parseInitialHash(): Partial<InitialUrlParams> {
   if (typeof window === 'undefined') return {};
   const raw = window.location.hash.replace(/^#/, '');
-  if (!raw) return {};
+  // "#about" opens a page and says nothing about the map (without this it reads as latitude 0)
+  if (!raw || raw === 'about') return {};
   const sp = new URLSearchParams(raw);
   const out: Partial<InitialUrlParams> = {};
 
@@ -377,7 +378,13 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   requestPin: (lngLat) => set((s) => ({ pinRequest: { lngLat, seq: (s.pinRequest?.seq ?? 0) + 1 } })),
   setInspected: (inspected) => set({ inspected }),
   setInspectorTab: (inspectorTab) => set({ inspectorTab }),
-  setAboutOpen: (isAboutOpen) => set({ isAboutOpen }),
+  setAboutOpen: (isAboutOpen) => {
+    // A leftover "#about" (no map state to replace it) would stop the same link working again
+    if (!isAboutOpen && typeof window !== 'undefined' && window.location.hash === '#about') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    set({ isAboutOpen });
+  },
 
   pinInspectedToCompare: () => {
     const { inspected, compareLocations } = get();
@@ -449,3 +456,14 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   setCompareOpen: (isCompareOpen) => set({ isCompareOpen }),
 }));
+
+// "#about" typed or linked while the app is open. The map keeps its own state in the hash, so put
+// that back straight away and open the page over it.
+if (typeof window !== 'undefined') {
+  window.addEventListener('hashchange', (e) => {
+    if (window.location.hash !== '#about') return;
+    const previous = new URL(e.oldURL).hash;
+    if (previous && previous !== '#about') window.history.replaceState(null, '', previous);
+    useMapStore.getState().setAboutOpen(true);
+  });
+}
