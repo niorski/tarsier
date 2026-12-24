@@ -7,7 +7,7 @@ import {
 } from '../data/gridSnap';
 import {
   findCityName,
-  loadMetroManila,
+  loadMetroManila, loadTrees,
   touchesMetroManila,
   type MetroManilaData,
 } from '../data/metroManila';
@@ -148,6 +148,7 @@ export function useThermalController(
   const flyToRequest = useMapStore((s) => s.flyToRequest);
   const pinRequest = useMapStore((s) => s.pinRequest);
   const greenSpaces = useMapStore((s) => s.greenSpaces);
+  const treeCanopies = useMapStore((s) => s.treeCanopies);
   const inspected = useMapStore((s) => s.inspected);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
@@ -493,6 +494,7 @@ export function useThermalController(
           fineStatus: st.fineStatus === 'loading' ? 'ready' : st.fineStatus,
         }));
         refreshInspected(true);
+        void loadTrees(data.manifest).then((treeCanopies) => store.setState({ treeCanopies }));
       },
       () => {
         store.setState({ fineStatus: 'error' });
@@ -1220,6 +1222,11 @@ export function useThermalController(
     if (!isReady) return;
     adapterRef.current?.setGreenSpaces(greenSpaces);
   }, [isReady, mountVersion, greenSpaces]);
+
+  useEffect(() => {
+    if (!isReady) return;
+    adapterRef.current?.setTreeCanopies(treeCanopies);
+  }, [isReady, mountVersion, treeCanopies]);
 
   // Keep "why is it hotter here" in step with the selected hour
   useEffect(() => {

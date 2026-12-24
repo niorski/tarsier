@@ -51,6 +51,16 @@ export const SourcesSection: React.FC = () => (
           <Ext href="https://docs.overturemaps.org/attribution/">Overture attribution and licences</Ext>
         </p>
       </Item>
+      <Item title="Trees in the green spaces">
+        <p className="m-0">
+          Positions and heights are estimated from the{' '}
+          <Ext href="https://registry.opendata.aws/dataforgood-fb-forests/">
+            canopy height maps by Meta and the World Resources Institute
+          </Ext>{' '}
+          (CC BY 4.0), which a computer model made from satellite photos taken on different dates. Not
+          every tree is drawn, and some may have been cut or planted since.
+        </p>
+      </Item>
       <Item title="Trees, grass, pavement and water">
         <p className="m-0">
           <Ext href="https://esa-worldcover.org/en">ESA WorldCover 2021</Ext> (CC BY 4.0), a land
