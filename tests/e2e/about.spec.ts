@@ -28,7 +28,7 @@ test('says the main map shows the heat index, explains UTCI, and links safely', 
   await open(page, 1280, 800);
   await page.click('#hc-about-header-btn');
   await expect(modal(page)).toContainText('The main map colours');
-  await expect(modal(page)).toContainText('Feels a bit like waiting for a jeepney at noon.');
+  await expect(modal(page)).toContainText('an overheating phone');
   await expect(modal(page)).toContainText('The main colours show the heat index');
   await expect(modal(page).getByRole('heading', { name: 'How UTCI is worked out' })).toBeVisible();
   await expect(page.locator('#hc-utci-example-sun')).toHaveText('41°C');

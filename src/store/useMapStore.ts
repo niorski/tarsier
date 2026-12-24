@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { SurfaceHeatInfo } from '../data/metroManila';
 import type { GreenSpaceCollection, TreeCanopies, MapTheme } from '../map/BasemapAdapter';
+import type { HourHeat } from '../thermal/activities';
 import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
   ColorRenderMode,
@@ -198,7 +199,11 @@ export interface MapStoreState {
 
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
-  /** What the map shows at its centre, for the line under the key */
+  /** Activity whose coolest hours are listed; null while that panel is closed */
+  activityId: string | null;
+  /** Hourly heat index the list is ranked from; `timeline` is empty where there is no forecast */
+  bestTimePlace: { pinned: boolean; name: string | null; lngLat: [number, number]; timeline: HourHeat[] } | null;
+  /** What the map shows at its centre, for the line in the key */
   centerReadout: HoverReadout | null;
   /** Small readout left by a tap; it is not a pin. `readout` is null where there is no data. */
   peek: { lngLat: [number, number]; point: [number, number]; readout: HoverReadout | null } | null;
@@ -253,6 +258,7 @@ export interface MapStoreState {
   }) => void;
   showToast: (kind: ToastNotice['kind'], message: string) => void;
   clearToast: () => void;
+  setActivityId: (activityId: string | null) => void;
   setHoverReadout: (hover: HoverReadout | null) => void;
   setPeek: (peek: MapStoreState['peek']) => void;
   setPlacingPin: (on: boolean) => void;
@@ -315,6 +321,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   toast: null,
 
   hoverReadout: null,
+  activityId: null,
+  bestTimePlace: null,
   centerReadout: null,
   peek: null,
   isPlacingPin: false,
@@ -377,6 +385,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setStatusFlags: (flags) => set((s) => ({ ...s, ...flags })),
   showToast: (kind, message) => set({ toast: { id: Date.now(), kind, message } }),
   clearToast: () => set({ toast: null }),
+  setActivityId: (activityId) => set({ activityId, bestTimePlace: null, peek: null }),
   setHoverReadout: (hoverReadout) => set({ hoverReadout }),
   setPeek: (peek) => set({ peek }),
   setPlacingPin: (isPlacingPin) => set({ isPlacingPin, peek: null }),

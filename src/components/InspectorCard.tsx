@@ -157,6 +157,7 @@ const PlaceCard: React.FC = () => {
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
 
+  const listingHours = useMapStore((s) => s.activityId !== null);
   // Level 3 is open for one place at a time; tapping a new place goes back to level 2.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -168,7 +169,8 @@ const PlaceCard: React.FC = () => {
     }
   }, [justExpanded, expandedId]);
 
-  if (!inspected) return null;
+  // The list of best hours takes the card's place; the pin stays
+  if (!inspected || listingHours) return null;
 
   const safeIdx = Math.min(hourIndex, Math.max(0, inspected.timeline.length - 1));
   const pt = inspected.timeline[safeIdx] ?? inspected.timeline[0];
@@ -504,7 +506,7 @@ const PlaceCard: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-black/10 pt-1.5 dark:border-white/15">
                           <span>
                             Best window: <strong>{clock(advice.bestUtcMs)}</strong> (
-                            {formatTemp(advice.bestWindowUtciC, tempUnit, 1)})
+                            {formatHeatIndex(advice.bestHeatIndexC, tempUnit)} heat index)
                           </span>
                           <span>
                             Peak: <strong>{clock(advice.hottestUtcMs)}</strong>

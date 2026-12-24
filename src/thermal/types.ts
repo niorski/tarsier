@@ -159,9 +159,9 @@ export interface HourlyThermalPoint {
 export type ActivityRating = 'Ideal' | 'Caution' | 'Avoid';
 
 export interface GoingOutAdvice {
-  /** Most comfortable waking hour within a full day of the selected hour; null without a forecast */
+  /** Coolest waking hour by heat index within a full day of the selected hour; null without a forecast */
   bestUtcMs: number | null;
-  bestWindowUtciC: number;
+  bestHeatIndexC: number;
   /** Hour with the highest heat index in the same day-long window */
   hottestUtcMs: number | null;
   walkRating: ActivityRating;

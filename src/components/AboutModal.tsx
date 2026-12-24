@@ -168,6 +168,19 @@ export const AboutModal: React.FC = () => {
             </p>
           </Section>
 
+          <Section id={TOC.best.id} title={TOC.best.title}>
+            <p className="m-0">
+              Type an activity in the search box, such as <strong>jogging</strong> or{' '}
+              <strong>laundry</strong>. Filipino words like <em>takbo</em> and <em>sampay</em> work too.
+              Tarsier lists the hours of the day from the lowest heat index to the highest, for your
+              pinned place or for the middle of the map.
+            </p>
+            <p className="m-0">
+              Each activity has its own usual hours, for example 7 AM to 5 PM for drying laundry, so
+              the answer is never the middle of the night. {COPY.bestTime.note}
+            </p>
+          </Section>
+
           <Section id={TOC.two.id} title={TOC.two.title}>
             <div className="grid grid-cols-2 gap-2">
               <div className="hc-subtle-box rounded-xl p-3">
@@ -200,8 +213,8 @@ export const AboutModal: React.FC = () => {
               same list. Under Options you can also switch between sun and shade.
             </p>
             <p className="m-0">
-              A pinned place always shows the heat index as its big number. Its &ldquo;Sun and
-              shade&rdquo; line and &ldquo;Best time to be outside&rdquo; are worked out with UTCI.
+              A pinned place always shows the heat index as its big number. Only its &ldquo;Sun
+              and shade&rdquo; line is worked out with UTCI.
             </p>
           </Section>
 

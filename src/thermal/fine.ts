@@ -661,7 +661,7 @@ function weatherAtPoint(
   hourIndex: number,
   lng: number,
   lat: number
-): { ta: number; v10: number; cloud: number; ghi: number } | null {
+): { ta: number; rh: number; v10: number; cloud: number; ghi: number } | null {
   const { width, height } = weather;
   if (width < 2 || height < 2) return null;
   const hours = weather.timestampsUtcMs.length;
@@ -701,16 +701,56 @@ function weatherAtPoint(
   }
   if (nOk === 0) return null;
   if (nOk < nPos) for (let k = 0; k < 4; k++) w[k] = w[k]! > 0 && ok[k] ? 1 / nOk : 0;
-  const r = { ta: 0, v10: 0, cloud: 0, ghi: 0 };
+  const r = { ta: 0, rh: 0, v10: 0, cloud: 0, ghi: 0 };
   for (let k = 0; k < 4; k++) {
     if (w[k]! <= 0) continue;
     const p = base + idx[k]!;
     r.ta += w[k]! * weather.taC[p]!;
+    r.rh += w[k]! * weather.rhPct[p]!;
     r.v10 += w[k]! * weather.v10Ms[p]!;
     r.cloud += w[k]! * weather.cloudCoverPct[p]!;
     r.ghi += w[k]! * weather.ghiWm2[p]!;
   }
   return r;
+}
+
+/**
+ * Heat index at one point for every forecast hour, worked out as the frame solver colours it.
+ * NaN where the weather is missing; null outside the land grid.
+ */
+export function heatIndexByHour(
+  land: FineLandGrid,
+  weather: RawWeatherGridPayload,
+  lng: number,
+  lat: number,
+  uhiEnabled: boolean
+): Float32Array | null {
+  const point = blendedMorphologyAt(land, lng, lat);
+  if (!point) return null;
+  const typical = typicalLandCell(land);
+  const out = new Float32Array(weather.timestampsUtcMs.length).fill(NaN);
+  for (let h = 0; h < out.length; h++) {
+    const w = weatherAtPoint(weather, h, lng, lat);
+    if (!w) continue;
+    const utcMs = weather.timestampsUtcMs[h]!;
+    const dt = new Date(utcMs);
+    const inputs = {
+      taC: w.ta,
+      v10Ms: w.v10,
+      cloudCoverPct: w.cloud,
+      ghiWm2: w.ghi,
+      solarAltitudeDeg: getSolarPosition(lat, lng, utcMs).altitudeDeg,
+      localSolarHour: (((dt.getUTCHours() + dt.getUTCMinutes() / 60 + lng / 15) % 24) + 24) % 24,
+    };
+    // The forecast already includes the typical cell's warmth, so only the difference is added
+    const deltaC = uhiEnabled
+      ? computeUrbanHeatIsland({ morphology: point, ...inputs }).totalAirDeltaC -
+        computeUrbanHeatIsland({ morphology: typical, ...inputs }).totalAirDeltaC
+      : 0;
+    const taEff = w.ta + deltaC;
+    out[h] = computeHeatIndexC(taEff, rhAtConstantVaporPressure(w.ta, w.rh, taEff));
+  }
+  return out;
 }
 
 const FACTORIAL = [1, 1, 2, 6, 24];

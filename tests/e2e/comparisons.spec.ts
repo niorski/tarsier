@@ -82,14 +82,14 @@ test('the key and the mouse label name the object, and the full list is behind t
   await mockOpenMeteo(page);
   await open(page);
   const spot = page.locator('#hc-key-spot');
-  await expect(spot).toHaveText(/^Map centre: \d+°C, feels like an? /, { timeout: 15_000 });
+  await expect(spot).toHaveText(/^Centre: \d+°C, feels like an? /, { timeout: 15_000 });
   const line = await spot.innerText();
   expect(line).toContain(`feels like ${comparisonFor(Number(line.match(/\d+/)![0]))}`);
 
   await page.mouse.move(700, 420);
   await page.mouse.move(705, 425);
   await expect(page.locator('#hc-hover-comparison')).toHaveText(/^Feels like an? .+\.$/);
-  await expect(spot).toHaveText(/^This spot: /);
+  await expect(spot).toHaveText(/^Here: /);
 
   await page.click('#hc-legend-more-toggle');
   await expect(page.locator('#hc-legend-objects li')).toHaveCount(HEAT_COMPARISONS.length);

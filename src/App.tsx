@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AboutModal } from './components/AboutModal';
 import { Attribution } from './components/Attribution';
+import { BestTimePanel } from './components/BestTimePanel';
 import { CompareDrawer } from './components/CompareDrawer';
 import { HoverTooltip } from './components/HoverTooltip';
 import { InspectorCard } from './components/InspectorCard';
@@ -189,6 +190,7 @@ export const App: React.FC = () => {
           <div className="flex min-h-0 w-full flex-col justify-end gap-1 md:max-h-full md:w-[380px] md:shrink-0">
             <PinButton />
             <InspectorCard />
+            <BestTimePanel />
             <LegendHUD />
           </div>
           <TimeScrubber />

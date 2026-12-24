@@ -53,10 +53,35 @@ export const COPY = {
     cool: 'Cooler ground',
     hot: 'Hotter ground',
   },
-  /** The line under the colours: one spot of the map in everyday words */
+  search: {
+    placeholder: 'Search a place or activity',
+    placeholderShort: 'Search',
+    label: 'Search for a place, or an activity to find its coolest time',
+    activities: 'Best time for…',
+  },
+  bestTime: {
+    title: (phrase: string) => `Best time to ${phrase}`,
+    close: 'Close best time',
+    near: (city: string | null) => (city ? `Map centre, ${city}` : 'Map centre'),
+    dayLabel: 'Day',
+    days: ['Today', 'Tomorrow'] as const,
+    coolest: 'Coolest hours',
+    leastHot: 'Least hot hours',
+    showHour: (hour: string) => `Show ${hour} on the map`,
+    hottest: (hour: string, temp: string) => `Hottest: ${hour}, ${temp}`,
+    stillDangerous: (level: string) =>
+      `Even the coolest hour is at the ${level} level. If you can, choose another day or stay indoors.`,
+    showAll: (n: number) => `Show all ${n} hours`,
+    showFewer: 'Show fewer',
+    over: 'The usual hours for this are over today.',
+    missing: 'The forecast does not cover this whole day yet.',
+    noData: 'No forecast for this place right now.',
+    note: 'This is the heat in the shade only. Direct sun feels hotter, and rain is not checked.',
+  },
+  /** The line in the key: one spot of the map in everyday words */
   keySpot: {
-    middle: 'Map centre',
-    pointer: 'This spot',
+    middle: 'Centre',
+    pointer: 'Here',
     text: (temp: string, object: string) => `${temp}, feels like ${object}`,
     listTitle: 'What each temperature feels like',
     listNote: 'Everyday comparisons to help you picture the heat, not measurements.',
@@ -156,6 +181,7 @@ export const COPY = {
     toc: {
       map: { id: 'about-map', short: 'The map', title: 'What the map shows' },
       levels: { id: 'about-levels', short: 'Heat levels', title: 'How to read it' },
+      best: { id: 'about-best', short: 'Best time', title: 'Finding the best time for an activity' },
       two: { id: 'about-two', short: 'Heat index or UTCI', title: 'Heat index and UTCI: two ways to say how it feels' },
       utci: { id: 'about-utci', short: 'How UTCI works', title: 'How UTCI is worked out' },
       layers: { id: 'about-layers', short: 'Two layers', title: 'Two layers' },

@@ -1,3 +1,4 @@
+import { rankCoolest } from './activities';
 import { classifyUTCI } from './constants';
 import type {
   ActivityRating,
@@ -43,7 +44,7 @@ export function computeGoingOutAdvice(
   if (!safeCurrent || timeline.length === 0) {
     return {
       bestUtcMs: null,
-      bestWindowUtciC: 22,
+      bestHeatIndexC: NaN,
       hottestUtcMs: null,
       walkRating: 'Ideal',
       runRating: 'Ideal',
@@ -61,22 +62,14 @@ export function computeGoingOutAdvice(
   const sunShade = safeCurrent.utciSunC - safeCurrent.utciShadeC;
   const sunVsShadeDeltaC = Number.isFinite(sunShade) ? sunShade : 0;
 
-  // Optimal window minimizes distance from thermoneutral sweet spot (19 °C)
+  // Same rule as the "best time" search: the coolest heat index among hours people are up
   const waking = scan.filter((p) => {
     const h = localHour(p.utcMs, lng);
     return h >= WAKING_FROM_H && h <= WAKING_TO_H;
   });
-  let bestPoint = waking[0] ?? scan[0]!;
-  let bestPenalty = Infinity;
+  const best = rankCoolest(waking.length > 0 ? waking : scan)[0] ?? null;
   let hottest: HourlyThermalPoint | null = null;
 
-  for (const p of waking.length > 0 ? waking : scan) {
-    const distNeutral = Math.abs(p.utciC - 19);
-    if (distNeutral < bestPenalty) {
-      bestPenalty = distNeutral;
-      bestPoint = p;
-    }
-  }
   for (const p of scan) {
     if (Number.isFinite(p.heatIndexC) && (!hottest || p.heatIndexC > hottest.heatIndexC)) hottest = p;
   }
@@ -108,8 +101,8 @@ export function computeGoingOutAdvice(
       : null;
 
   return {
-    bestUtcMs: Number.isFinite(bestPoint.utciC) ? bestPoint.utcMs : null,
-    bestWindowUtciC: bestPoint.utciC,
+    bestUtcMs: best?.utcMs ?? null,
+    bestHeatIndexC: best?.heatIndexC ?? NaN,
     hottestUtcMs: hottest?.utcMs ?? null,
     walkRating,
     runRating,

@@ -306,8 +306,8 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
  * An aid to imagination, not a measurement.
  */
 export const HEAT_COMPARISONS: readonly HeatComparison[] = [
-  { minC: -Infinity, maxC: 23.5, object: 'a shaded tile floor at dawn' },
-  { minC: 23.5, maxC: 26.5, object: 'a swimming pool in the morning' },
+  { minC: -Infinity, maxC: 23.5, object: 'a shaded tile floor' },
+  { minC: 23.5, maxC: 26.5, object: 'a cool swimming pool' },
   { minC: 26.5, maxC: 29.5, object: 'a glass of water left out' },
   { minC: 29.5, maxC: 32.5, object: 'a phone in your pocket' },
   { minC: 32.5, maxC: 36.5, object: 'a warm cup of water' },

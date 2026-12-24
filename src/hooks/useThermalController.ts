@@ -22,7 +22,8 @@ import { formatHeatIndex, formatTemp } from '../utils/format';
 import { useMapStore, type HoverReadout, type InspectedLocationData } from '../store/useMapStore';
 import { FineFrameLoader } from './fineFrameLoader';
 import { METRIC_METADATA } from '../thermal/constants';
-import { blendedMorphologyAt, explainFinePoint, sampleFine, typicalLandCell } from '../thermal/fine';
+import { blendedMorphologyAt, explainFinePoint, heatIndexByHour, sampleFine, typicalLandCell } from '../thermal/fine';
+import type { HourHeat } from '../thermal/activities';
 import type { FineFrame } from '../thermal/fineTypes';
 import { computeAuxiliaryIndices } from '../thermal/indices';
 import { rhAtConstantVaporPressure } from '../thermal/psychrometrics';
@@ -150,6 +151,7 @@ export function useThermalController(
   const greenSpaces = useMapStore((s) => s.greenSpaces);
   const treeCanopies = useMapStore((s) => s.treeCanopies);
   const inspected = useMapStore((s) => s.inspected);
+  const activityId = useMapStore((s) => s.activityId);
   const compareLocations = useMapStore((s) => s.compareLocations);
 
   function sampleFromGrid(
@@ -277,6 +279,42 @@ export function useThermalController(
   function refreshCenter() {
     const { viewportCenter } = useMapStore.getState();
     useMapStore.setState({ centerReadout: readMapAt({ lngLat: viewportCenter, point: [0, 0] }) });
+    refreshBestTime();
+  }
+
+  /** Hourly heat index at a point from the forecast already loaded, as the map colours it. */
+  function heatTimelineAt([lng, lat]: [number, number]): HourHeat[] {
+    const weather = lastWeatherRef.current;
+    const metro = metroDataRef.current;
+    const { uhiEnabled } = useMapStore.getState();
+    const fine = metro && weather ? heatIndexByHour(metro.land, weather, lng, lat, uhiEnabled) : null;
+    if (fine) return Array.from(fine, (heatIndexC, h) => ({ utcMs: weather!.timestampsUtcMs[h]!, heatIndexC }));
+    for (const grid of [computedGridRef.current, globalGridRef.current]) {
+      if (!grid || !withinBounds([lng, lat], grid.bounds)) continue;
+      return Array.from({ length: grid.hoursCount }, (_, h) => ({
+        utcMs: grid.timestampsUtcMs[h]!,
+        heatIndexC: sampleFromGrid(grid, lng, lat, h, 'heat_index', 0)?.val ?? NaN,
+      }));
+    }
+    return [];
+  }
+
+  /** The place and hours behind the "best time" list: the pin, or else the middle of the map. */
+  function refreshBestTime() {
+    const { activityId, inspected: pin, viewportCenter } = useMapStore.getState();
+    if (!activityId) return;
+    const metro = metroDataRef.current;
+    const named = pin && !/^-?\d/.test(pin.name) ? pin.name : null;
+    useMapStore.setState({
+      bestTimePlace: pin
+        ? { pinned: true, name: named ?? pin.cityName ?? pin.name, lngLat: pin.lngLat, timeline: pin.timeline }
+        : {
+            pinned: false,
+            name: metro ? findCityName(metro.cities, ...viewportCenter) : null,
+            lngLat: viewportCenter,
+            timeline: heatTimelineAt(viewportCenter),
+          },
+    });
   }
 
   // 1. Initialize dedicated Thermal Web Worker with automatic main-thread fallback
@@ -1234,6 +1272,11 @@ export function useThermalController(
     if (!isReady) return;
     adapterRef.current?.setTreeCanopies(treeCanopies);
   }, [isReady, mountVersion, treeCanopies]);
+
+  // The list of best hours follows the activity and the pin
+  useEffect(() => {
+    refreshBestTime();
+  }, [activityId, inspected]);
 
   // Keep "why is it hotter here" in step with the selected hour
   useEffect(() => {
