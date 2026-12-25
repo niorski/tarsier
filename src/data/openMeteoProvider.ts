@@ -1,3 +1,5 @@
+import { correctionShare, correctToStations } from '../thermal/stationCorrection';
+import { METRO_MANILA_BOUNDS } from './metroManila';
 import type { EnsembleSpreadSample, ProjectionHorizon } from '../thermal/types';
 import type {
   EnsembleSpreadGridPayload,
@@ -212,6 +214,23 @@ export class OpenMeteoProvider implements WeatherProvider {
   private lastGoodCache = new TwoTierCache<{ payload: RawWeatherGridPayload; fetchedAtMs: number }>();
   private inFlightGrids = new Map<string, Promise<RawWeatherGridPayload>>();
 
+  /** Station-corrected copy of each saved forecast, so the same forecast stays the same object. */
+  private corrected = new WeakMap<RawWeatherGridPayload, RawWeatherGridPayload>();
+
+  /** Saved forecasts stay as Open-Meteo sent them; the correction is made on the way out, once. */
+  private correct(raw: RawWeatherGridPayload, grid: SnappedGridSpec): RawWeatherGridPayload {
+    const shares = Array.from(grid.lngs, (lng, i) =>
+      correctionShare(lng, grid.lats[i]!, METRO_MANILA_BOUNDS, grid.snapStepDeg)
+    );
+    if (!shares.some((s) => s > 0)) return raw;
+    let done = this.corrected.get(raw);
+    if (!done) {
+      done = { ...raw, ...correctToStations(raw.taC, raw.rhPct, raw.timestampsUtcMs, shares) };
+      this.corrected.set(raw, done);
+    }
+    return done;
+  }
+
   async fetchWeatherGrid(
     grid: SnappedGridSpec,
     horizon: ProjectionHorizon,
@@ -228,12 +247,12 @@ export class OpenMeteoProvider implements WeatherProvider {
           days * 24 * 60 * 60 * 1000
         );
       }
-      return res;
+      return { ...res, payload: this.correct(res.payload, grid) };
     } catch (err) {
       if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
       const lastGood = await this.lastGoodCache.get(lastGoodKey);
       if (lastGood) {
-        return { payload: lastGood.payload, fromCache: true, staleFetchedAtMs: lastGood.fetchedAtMs };
+        return { payload: this.correct(lastGood.payload, grid), fromCache: true, staleFetchedAtMs: lastGood.fetchedAtMs };
       }
       throw err;
     }
@@ -547,8 +566,7 @@ export class OpenMeteoProvider implements WeatherProvider {
       elevationM: item.elevation ?? 0,
       timestampsUtcMs,
       hourlyIsoUtc,
-      taC,
-      rhPct,
+      ...correctToStations(taC, rhPct, timestampsUtcMs, [correctionShare(lng, lat, METRO_MANILA_BOUNDS)]),
       v10Ms,
       ghiWm2,
       dniWm2,

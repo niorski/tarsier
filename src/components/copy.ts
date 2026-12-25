@@ -101,7 +101,7 @@ export const COPY = {
       season: 'Too far ahead to tell one day from another: treat it as usual for the season.',
     },
     marginNote:
-      '± is the margin of error: 8 of 10 past Metro Manila forecasts were within it. When they missed, it was usually hotter than forecast.',
+      '± is the margin of error: 8 of 10 past Metro Manila forecasts were within it. The misses went both ways, hotter and cooler.',
     noMargin: 'The margin of error has only been checked for Metro Manila.',
   },
   /** The line in the key: one spot of the map in everyday words */

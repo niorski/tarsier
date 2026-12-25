@@ -9,6 +9,8 @@ import numpy as np
 
 # Station: column of the nearest forecast grid point in forecasts.csv
 STATIONS = {'984290-99999': 2, '984300-99999': 0}
+# From correct.py, for 2 PM and 2 AM in Manila (6 and 18 UTC)
+SCALE = {6: 1.2, 18: 0.8}
 BAD_QUALITY = set('2367')
 
 
@@ -32,7 +34,8 @@ def heat_index(t_c, rh):
     return (h - 32) * 5 / 9
 
 
-def observations(folder, station):
+def readings(folder, station):
+    """Air temperature and dew point by hour (UTC)"""
     out = {}
     for path in sorted(folder.glob(f'{station}-*.gz')):
         for line in gzip.open(path, 'rt', errors='ignore'):
@@ -41,8 +44,25 @@ def observations(folder, station):
             if 5 < minute < 55 or abs(t) > 600 or abs(dew) > 600 or {line[92], line[98]} & BAD_QUALITY:
                 continue
             at = dt.datetime.strptime(line[15:27], '%Y%m%d%H%M') + dt.timedelta(minutes=30)
-            out.setdefault(at.replace(minute=0), heat_index(t / 10, humidity(t / 10, dew / 10)))
+            out.setdefault(at.replace(minute=0), (t / 10, dew / 10))
     return out
+
+
+def correction(rows, measured, hour):
+    """Air and dew point to add at this hour, by the rule in correct.py: scale x average gap of the two
+    stations from July 2024 on. This 0.25 degree forecast has its own gap, so it is worked out here."""
+    gaps = []
+    for station, col in STATIONS.items():
+        g = [(measured[station][at][0] - v[col], measured[station][at][1] - v[col + 4])
+             for day, step, v in rows
+             if step % 24 == hour and (at := dt.datetime.strptime(day, '%Y%m%d') + dt.timedelta(hours=step)) in measured[station]
+             and at >= dt.datetime(2024, 7, 1)]
+        gaps.append(np.mean(g, axis=0))
+    return SCALE[hour] * np.mean(gaps, axis=0)
+
+
+def observations(folder, station):
+    return {at: heat_index(t, humidity(t, dew)) for at, (t, dew) in readings(folder, station).items()}
 
 
 def seasonal(day_of_year):
@@ -54,6 +74,9 @@ def main():
     folder = Path(sys.argv[1])
     rows = [(r[0], int(r[1]), [float(x) for x in r[2:]]) for r in csv.reader((folder / 'forecasts.csv').open())]
     pairs = {}
+    measured = {s: readings(folder, s) for s in STATIONS}
+    add = {hour: correction(rows, measured, hour) for hour in (6, 18)}
+    print('added at 2 PM and 2 AM (air, dew point):', *(np.round(a, 2) for a in add.values()))
     for station, col in STATIONS.items():
         obs = observations(folder, station)
         for hour in (6, 18):
@@ -65,13 +88,16 @@ def main():
                 if step % 24 != hour or at not in obs:
                     continue
                 error = heat_index(v[col], humidity(v[col], v[col + 4])) - obs[at]
+                t = v[col] + add[hour][0]
+                fixed = heat_index(t, humidity(t, v[col + 4] + add[hour][1])) - obs[at]
                 usual = (seasonal(at.timetuple().tm_yday) @ curve)[0] - obs[at]
-                pairs.setdefault(step // 24 + 1, []).append((station + str(hour), day[:6], error, usual))
+                pairs.setdefault(step // 24 + 1, []).append((station + str(hour), day[:6], error, usual, fixed))
 
     rng = np.random.default_rng(1)
-    print('day  pairs  average  80% within  better than usual for the season (90% range)')
+    print('            as forecast          corrected (hotter: share of the misses beyond the 80%)')
+    print('day  pairs  average  80% within  average  80% within  hotter  better than usual for the season (90% range)')
     for ahead in sorted(pairs):
-        group, month, error, usual = (np.array(c) for c in zip(*pairs[ahead]))
+        group, month, error, usual, fixed = (np.array(c) for c in zip(*pairs[ahead]))
         # Skill ignores steady offsets: they could be corrected and say nothing about the day
         e, u = error.copy(), usual.copy()
         for g in np.unique(group):
@@ -82,7 +108,7 @@ def main():
         boot = [skill(np.concatenate([np.flatnonzero(month == m) for m in rng.choice(months, len(months))]))
                 for _ in range(300)]
         lo, hi = np.quantile(boot, [0.05, 0.95])
-        print(f'{ahead:3d}  {len(error):5d}  {error.mean():+6.1f}  {np.quantile(abs(error), 0.8):9.1f}'
+        print(f'{ahead:3d}  {len(error):5d}  {error.mean():+6.1f}  {np.quantile(abs(error), 0.8):9.1f}  {fixed.mean():+7.1f}  {np.quantile(abs(fixed), 0.8):9.1f}  {100 * (fixed[abs(fixed) > np.quantile(abs(fixed), 0.8)] < 0).mean():5.0f}%'
               f'  {100 * skill(slice(None)):+8.0f}% ({100 * lo:+.0f} to {100 * hi:+.0f})')
 
 

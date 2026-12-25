@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   buildGlobalBackdropGrid,
   buildSnappedGrid,
+  forecastDaysForHorizon,
   isViewportInsideGridCore,
   type SnappedGridSpec,
 } from '../data/gridSnap';
@@ -798,15 +799,19 @@ export function useThermalController(
       const reason =
         err instanceof RateLimitError ? 'Open-Meteo is rate-limiting requests (429)' : 'Open-Meteo unavailable';
 
-      if (lastWeatherRef.current && !horizonChanged) {
-        // Keep the previously fetched (real) grid on screen, disclosed as cached
+      if (lastWeatherRef.current) {
+        const longer = forecastDaysForHorizon(targetHorizon) > forecastDaysForHorizon(lastFetchedHorizonRef.current ?? targetHorizon);
+        // Keep the previously fetched (real) grid on screen, disclosed as cached. The next move of the
+        // map, or opening the calendar again, asks for the wanted forecast range once more.
         state.setStatusFlags({
           weatherDataStatus: 'cached',
           weatherFetchedAtMs: lastWeatherFetchedAtRef.current,
         });
         state.showToast(
           'warning',
-          `${reason} — still showing the earlier forecast${
+          `${reason} — ${
+            longer ? 'more days could not load, so this is' : 'still showing'
+          } the earlier forecast${
             lastWeatherFetchedAtRef.current ? ` from ${formatClock(lastWeatherFetchedAtRef.current)}` : ''
           }`
         );
@@ -1319,6 +1324,14 @@ export function useThermalController(
       }
     }
   }, [horizon]);
+
+  // Opening the calendar again after its longer forecast was refused asks for it once more
+  useEffect(() => {
+    if (!calendarOpen || useMapStore.getState().isFetchingWeather) return;
+    if (!lastWeatherRef.current || lastFetchedHorizonRef.current === horizon) return;
+    const vp = adapterRef.current?.getViewportBounds();
+    if (vp) fetchAndComputeForViewport(vp, horizon);
+  }, [calendarOpen]);
 
   // 30+ fps / smooth timeline playback timer
   useEffect(() => {

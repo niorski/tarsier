@@ -27,9 +27,19 @@ export const SourcesSection: React.FC = () => (
         </p>
         <p className="m-0">How sure the forecast is comes from ECMWF&rsquo;s 51-run ensemble.</p>
       </Item>
+      <Item title="Correction for Metro Manila">
+        <p className="m-0" id="hc-about-correction">
+          The forecast reads cooler than the two Metro Manila weather stations we compared it with. So
+          we add about 1.3°C (2.4°F) to its air temperature by day and a little less at night, and some
+          humidity. That raises the heat index by about 3°C (5°F) on a hot afternoon. In 18 months of
+          past days that were not used to work this out, it brought the forecast closer to both
+          stations. It is one amount for the whole metro, so places are still off. At the day&rsquo;s hottest hour it
+          averages about 1°C (2°F) too cool at the airport and about 1°C (2°F) too warm in Quezon City.
+        </p>
+      </Item>
       <Item title="Margin of error">
         <p className="m-0">
-          Our own comparison of past forecasts (<Ext href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF
+          Our own comparison of past forecasts, corrected as above (<Ext href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF
           open data</Ext>, CC BY 4.0) with station readings (
           <Ext href="https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database">
             NOAA Integrated Surface Database

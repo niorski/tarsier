@@ -15,6 +15,8 @@ async function open(page: Page, view = 'lat=14.5995&lng=120.9842&z=12.0') {
   await page.waitForTimeout(800);
   return counters;
 }
+/** Open-Meteo's own words: an hourly limit is not worth waiting for, so the app gives up at once */
+const LIMIT = JSON.stringify({ error: true, reason: 'Hourly API request limit exceeded. Please try again in the next hour.' });
 const days = (page: Page) => page.locator('#hc-calendar-days button:enabled');
 const degrees = (text: string) => Number(text.match(/(\d+)°/)![1]);
 
@@ -22,7 +24,7 @@ test('the calendar shows two weeks with a margin of error, and a day moves the m
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const counters = await open(page);
-  await expect(page.locator('#hc-time-margin')).toContainText('±4°C');
+  await expect(page.locator('#hc-time-margin')).toContainText('±3°C');
 
   await page.click('#hc-calendar-btn');
   await expect(page.locator('#hc-calendar-title')).toBeFocused();
@@ -30,7 +32,7 @@ test('the calendar shows two weeks with a margin of error, and a day moves the m
   await expect(page.locator('#hc-calendar-message')).toHaveCount(0);
   const loaded = counters.forecastRequests;
 
-  for (const [day, margin, trust] of [[1, '±4', 'forecast'], [4, '±5', 'rough'], [9, '±5', 'season']] as const) {
+  for (const [day, margin, trust] of [[1, '±4', 'forecast'], [4, '±4', 'rough'], [9, '±4', 'season']] as const) {
     const cell = page.locator(`#hc-calendar-days [data-day="${day}"]`);
     await expect(cell).toContainText(margin);
     await expect(cell).toHaveAttribute('data-trust', trust);
@@ -63,7 +65,7 @@ test('an activity can be planned for any day of the calendar', async ({ page }) 
   await expect(page.locator('#hc-best-time-title')).toHaveText('Best time to jog or run');
   await expect(page.locator('#hc-best-time-other-day')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#hc-best-time-list button')).toHaveCount(3);
-  await expect(page.locator('#hc-best-time-margin')).toContainText('±5°C');
+  await expect(page.locator('#hc-best-time-margin')).toContainText('±4°C');
 });
 
 test('outside Metro Manila there is a calendar but no margin of error', async ({ page }) => {
@@ -96,3 +98,52 @@ for (const size of [{ width: 360, height: 640 }, { width: 390, height: 844 }, { 
     expect(await page.locator('#hc-calendar > div').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test('when the two-week forecast is refused, the map keeps its heat, and reopening the calendar asks again', async ({ page }) => {
+  await open(page);
+  const label = page.locator('#hc-key-spot');
+  const before = await label.innerText();
+  const heat = async () => {
+    // Average colour of a patch of land away from the panels
+    const shot = await page.screenshot({ clip: { x: 690, y: 275, width: 60, height: 60 } });
+    return page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i++) if (i % 4 < 3) sum[i % 4] = sum[i % 4]! + d[i]! / (d.length / 4);
+      return sum;
+    }, shot.toString('base64'));
+  };
+  const drawn = await heat();
+
+  let refuse = true;
+  await page.route(/api\.open-meteo\.com\/v1\/forecast.*forecast_days=14/, (route) =>
+    refuse ? route.fulfill({ status: 429, body: LIMIT }) : route.fallback()
+  );
+  await page.click('#hc-calendar-btn');
+  await expect(page.locator('#hc-calendar-message')).toHaveText('Some days have no forecast right now.', { timeout: 25_000 });
+  await expect(page.getByText('more days could not load')).toBeVisible();
+  await expect(days(page)).toHaveCount(2);
+  expect(await label.innerText()).toBe(before);
+  const kept = await heat();
+  expect(Math.max(...kept.map((c, i) => Math.abs(c - drawn[i]!)))).toBeLessThan(4);
+
+  refuse = false;
+  await page.click('#hc-calendar-btn');
+  await expect(page.locator('#hc-calendar')).toHaveCount(0);
+  await page.click('#hc-calendar-btn');
+  await expect(days(page)).toHaveCount(14, { timeout: 15_000 });
+  await expect(page.locator('#hc-calendar-message')).toHaveCount(0);
+});
+
+test('with no forecast at all, no heat is drawn', async ({ page }) => {
+  await page.route('**/api.open-meteo.com/**', (route) => route.fulfill({ status: 429, body: LIMIT }));
+  await page.route('**/ensemble-api.open-meteo.com/**', (route) => route.fulfill({ status: 429, body: LIMIT }));
+  await page.goto('/#lat=14.5995&lng=120.9842&z=12.0', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('no weather data to show')).toBeVisible({ timeout: 25_000 });
+});
