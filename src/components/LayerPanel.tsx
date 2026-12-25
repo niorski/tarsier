@@ -119,6 +119,10 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
   const theme = useMapStore((s) => s.theme);
   const setTheme = useMapStore((s) => s.setTheme);
   const is3D = useMapStore((s) => s.is3D);
+  const buildingTransparency = useMapStore((s) => s.buildingTransparency);
+  const setBuildingTransparency = useMapStore((s) => s.setBuildingTransparency);
+  const transparencyLabel =
+    buildingTransparency > 0 ? `${Math.round(buildingTransparency * 100)}%` : COPY.options.solid;
   const set3D = useMapStore((s) => s.set3D);
   const terrainEnabled = useMapStore((s) => s.terrainEnabled);
   const setTerrainEnabled = useMapStore((s) => s.setTerrainEnabled);
@@ -246,6 +250,30 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
                 {COPY.options.terrain}
               </button>
             </div>
+            {is3D && (
+              <div>
+                <div className="flex items-center justify-between text-sm">
+                  <label htmlFor="hc-building-transparency" className="font-medium">
+                    {COPY.options.buildingTransparency}
+                  </label>
+                  <span className="font-mono-num font-semibold">{transparencyLabel}</span>
+                </div>
+                <input
+                  id="hc-building-transparency"
+                  type="range"
+                  min={0}
+                  max={0.8}
+                  step={0.1}
+                  value={buildingTransparency}
+                  aria-valuetext={transparencyLabel}
+                  onChange={(e) => setBuildingTransparency(Number(e.target.value))}
+                  className="hc-slider block h-8 w-full"
+                />
+              </div>
+            )}
+            <p id="hc-3d-trees-hint" className="m-0 pb-1.5 text-xs leading-snug text-[var(--hc-text-muted)]">
+              {COPY.options.solidTreesHint}
+            </p>
             <div>
               <div className="mb-1 text-xs font-semibold text-[var(--hc-text-muted)]">{COPY.options.basemap}</div>
               <div className="grid grid-cols-2 gap-1.5">

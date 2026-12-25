@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { scalarColor } from '../thermal/colormaps';
-import { classifyHeatIndex, scalarMetadata } from '../thermal/constants';
+import { classifyHeatIndex, comparisonFor, scalarMetadata } from '../thermal/constants';
 import { formatHeatIndex, formatTemp } from '../utils/format';
 import { COPY } from './copy';
 
@@ -35,6 +35,7 @@ export const MapPeek: React.FC = () => {
   const meta = scalarMetadata(metric);
   const value = peek.readout && Number.isFinite(peek.readout.value) ? peek.readout.value : null;
   const level = isLevels && value !== null ? classifyHeatIndex(value) : null;
+  const comparison = isLevels && value !== null ? comparisonFor(value) : null;
   const label = isGround ? COPY.ground.title : isLevels ? COPY.layers.feelsLike : meta.shortName;
   const text =
     value === null
@@ -97,9 +98,11 @@ export const MapPeek: React.FC = () => {
        {level && (
          <div className="mt-1 border-t border-black/10 pt-1 pr-1 pb-0.5 text-xs leading-snug dark:border-white/15">
            <p className="m-0">{level.guidance}</p>
-           <p id="hc-peek-comparison" className="m-0 mt-0.5 text-[var(--hc-text-muted)] italic">
-             {COPY.card.comparison(level.comparison)}
-           </p>
+           {comparison && (
+             <p id="hc-peek-comparison" className="m-0 mt-0.5 text-[var(--hc-text-muted)] italic">
+               {COPY.card.comparison(comparison)}
+             </p>
+           )}
          </div>
        )}
       </div>

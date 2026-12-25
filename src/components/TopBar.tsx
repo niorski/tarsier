@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Clock, LocateFixed, Search, SlidersHorizontal, X } from 'lucide-react';
 import { FEATURED_CITIES, searchLocations, type GeocodeMatch } from '../data/geocoder';
+import { ACTIVITIES, searchActivities, SUGGESTED_ACTIVITY_IDS } from '../thermal/activities';
 import { useMapStore } from '../store/useMapStore';
 import { AboutButton } from './AboutButton';
 import { COPY } from './copy';
@@ -19,6 +20,11 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodeMatch[]>([...FEATURED_CITIES]);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  const setActivityId = useMapStore((s) => s.setActivityId);
+  const activities = query.trim()
+    ? searchActivities(query)
+    : ACTIVITIES.filter((a) => SUGGESTED_ACTIVITY_IDS.includes(a.id));
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -58,6 +64,12 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
     requestFlyTo([m.lng, m.lat], m.zoomHint);
     onSelectLocation?.(m);
     setQuery(m.name);
+    setIsSearchOpen(false);
+  };
+
+  const handleSelectActivity = (id: string) => {
+    setActivityId(id);
+    setQuery('');
     setIsSearchOpen(false);
   };
 
@@ -123,13 +135,19 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
                 setIsSearchOpen(true);
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && results[0]) {
-                  handleSelectMatch(results[0]);
-                }
+                if (e.key === 'Escape') setIsSearchOpen(false);
+                if (e.key !== 'Enter') return;
+                // Enter takes the first line of the list
+                if (query.trim() && activities[0]) handleSelectActivity(activities[0].id);
+                else if (results[0]) handleSelectMatch(results[0]);
               }}
-              placeholder="Search"
+              placeholder={
+                window.matchMedia('(min-width: 768px)').matches
+                  ? COPY.search.placeholder
+                  : COPY.search.placeholderShort
+              }
               className="w-full min-w-0 bg-transparent text-sm font-medium outline-none placeholder:text-[var(--hc-text-muted)]"
-              aria-label="Search for a city or place"
+              aria-label={COPY.search.label}
             />
             {query && (
               <button
@@ -148,6 +166,25 @@ export const TopBar: React.FC<TopBarProps> = ({ optionsOpen, onToggleOptions, on
 
           {isSearchOpen && (
             <div className="hc-panel-elevated hc-scrollbar absolute top-12 left-0 z-50 max-h-72 w-full min-w-[min(17rem,calc(100vw-5rem))] overflow-y-auto rounded-xl p-1.5">
+              {activities.length > 0 && (
+                <div id="hc-search-activities" role="group" aria-label={COPY.search.activities} className="mb-1">
+                  <div className="px-2.5 py-1 text-[11px] font-semibold tracking-wider uppercase opacity-70">
+                    {COPY.search.activities}
+                  </div>
+                  {activities.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      data-activity={a.id}
+                      onClick={() => handleSelectActivity(a.id)}
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold transition hover:bg-black/5 dark:hover:bg-white/5"
+                    >
+                      <Clock className="h-4 w-4 shrink-0 text-orange-700 dark:text-orange-400" aria-hidden="true" />
+                      {a.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="px-2.5 py-1 text-[11px] font-semibold tracking-wider uppercase opacity-70">
                 {query.trim() ? 'Matching places' : 'Popular places'}
               </div>

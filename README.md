@@ -28,6 +28,8 @@ Neighbourhood detail covers the 17 cities of Metro Manila. Elsewhere the app sho
 
 The method, file formats and wording rules are in [docs/07-metro-manila-heatmap.md](docs/07-metro-manila-heatmap.md). The land and satellite files come from [pipeline/](pipeline/README.md).
 
+The margin of error in the two-week calendar comes from past forecasts compared with Metro Manila weather stations: [docs/08-forecast-margin.md](docs/08-forecast-margin.md).
+
 ## For experts
 
 Under **Options**: UTCI, mean radiant temperature, outdoor WBGT (modelled screening estimate), apparent temperature, urban heat island, air temperature, wet-bulb and dew point; 3D buildings and terrain; forecast range up to 14 days with a rough "chance this is off" figure; contours; colour-blind friendly colours; and side-by-side comparison of places.

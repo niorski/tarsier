@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, HelpCircle, Moon, Pause, Play, Sun } from 'lucide-react';
+import { AlertTriangle, CalendarDays, HelpCircle, Moon, Pause, Play, Sun } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
+import { dayOffsetOf, localMidnightUtcMs } from '../thermal/calendar';
 import { getSolarPosition } from '../thermal/solar';
 import type { ProjectionHorizon } from '../thermal/types';
-import { formatFriendlyTime, formatLeadOffset } from '../utils/format';
+import { formatFriendlyTime, formatLeadOffset, formatMargin } from '../utils/format';
+import { marginAt } from '../utils/margin';
 import { COPY } from './copy';
 
 const HORIZON_OPTIONS: ReadonlyArray<{ id: ProjectionHorizon; label: string; sub: string }> = [
@@ -35,10 +37,14 @@ export const ForecastControls: React.FC = () => {
   const timestampsUtcMs = useMapStore((s) => s.timestampsUtcMs);
   const hourIndex = useMapStore((s) => s.hourIndex);
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
+  const viewportCenter = useMapStore((s) => s.viewportCenter);
+  const activeMetric = useMapStore((s) => s.activeMetric);
+  const tempUnit = useMapStore((s) => s.tempUnit);
   const [showUnc, setShowUnc] = useState(false);
 
   const activeUtcMs = timestampsUtcMs[hourIndex] ?? Date.now();
   const leadHours = Math.max(0, (activeUtcMs - referenceNowUtcMs) / 3_600_000);
+  const margin = activeMetric === 'heat_index' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
 
   return (
     <div className="space-y-2">
@@ -67,31 +73,39 @@ export const ForecastControls: React.FC = () => {
         ))}
       </div>
 
-      <button
-        id="hc-uncertainty-badge"
-        type="button"
-        aria-expanded={showUnc}
-        onClick={() => setShowUnc((v) => !v)}
-        className={`flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-orange-600 ${missBadgeClass(
-          viewportMeanMissPct
-        )}`}
-      >
-        {viewportMeanMissPct >= 45 && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />}
-        <span className="min-w-0 flex-1">
-          <span className="font-mono-num">~{viewportMeanMissPct}% likely off</span>
-        </span>
-        <HelpCircle className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
-      </button>
+      {margin ? (
+        <p id="hc-margin-info" className="hc-subtle-box m-0 rounded-xl px-3 py-2 text-xs leading-relaxed">
+          <strong>{COPY.options.margin(formatMargin(margin.marginC, tempUnit))}</strong> {COPY.calendar.trust[margin.trust]}
+        </p>
+      ) : (
+        <>
+          <button
+            id="hc-uncertainty-badge"
+            type="button"
+            aria-expanded={showUnc}
+            onClick={() => setShowUnc((v) => !v)}
+            className={`flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-orange-600 ${missBadgeClass(
+              viewportMeanMissPct
+            )}`}
+          >
+            {viewportMeanMissPct >= 45 && <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            <span className="min-w-0 flex-1">
+              <span className="font-mono-num">~{viewportMeanMissPct}% likely off</span>
+            </span>
+            <HelpCircle className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+          </button>
 
-      {showUnc && (
-        <div className="hc-subtle-box space-y-1 rounded-xl p-2.5 text-xs leading-relaxed">
-          <p>{COPY.options.likelyOff(viewportMeanMissPct)}</p>
-          <p className="opacity-85">{COPY.options.likelyOffInfo}</p>
-          <div className="font-mono-num opacity-85">
-            Spread about ±{viewportMeanSigmaC.toFixed(2)} °C • {formatLeadOffset(leadHours)} •{' '}
-            {usedEnsemble ? '51-run ensemble' : 'single forecast run'}
-          </div>
-        </div>
+          {showUnc && (
+            <div className="hc-subtle-box space-y-1 rounded-xl p-2.5 text-xs leading-relaxed">
+              <p>{COPY.options.likelyOff(viewportMeanMissPct)}</p>
+              <p className="opacity-85">{COPY.options.likelyOffInfo}</p>
+              <div className="font-mono-num opacity-85">
+                Spread about ±{viewportMeanSigmaC.toFixed(2)} °C • {formatLeadOffset(leadHours)} •{' '}
+                {usedEnsemble ? '51-run ensemble' : 'single forecast run'}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -108,6 +122,11 @@ export const TimeScrubber: React.FC = () => {
   const viewportCenter = useMapStore((s) => s.viewportCenter);
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const isFetchingWeather = useMapStore((s) => s.isFetchingWeather);
+  const horizon = useMapStore((s) => s.horizon);
+  const activeMetric = useMapStore((s) => s.activeMetric);
+  const tempUnit = useMapStore((s) => s.tempUnit);
+  const calendarOpen = useMapStore((s) => s.calendarOpen);
+  const setCalendarOpen = useMapStore((s) => s.setCalendarOpen);
   const isComputingWorker = useMapStore((s) => s.isComputingWorker);
 
   // Ground heat does not change by the hour, so the slider is not shown for it.
@@ -117,6 +136,17 @@ export const TimeScrubber: React.FC = () => {
   const timeLabel = formatFriendlyTime(activeUtcMs, viewportCenter[0], referenceNowUtcMs);
   const solar = getSolarPosition(viewportCenter[1], viewportCenter[0], activeUtcMs);
   const syncing = isFetchingWeather || isComputingWorker;
+  const margin = activeMetric === 'heat_index' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
+  // Over a week or two the calendar picks the day and the slider covers just that day
+  let first = 0;
+  let last = Math.max(0, hoursCount - 1);
+  if (horizon !== '48h' && hoursCount > 48) {
+    const day = dayOffsetOf(activeUtcMs, viewportCenter[0], referenceNowUtcMs);
+    const from = localMidnightUtcMs(viewportCenter[0], day, referenceNowUtcMs);
+    const start = Math.round((from - timestampsUtcMs[0]!) / 3_600_000);
+    first = Math.max(0, start);
+    last = Math.min(last, start + 23);
+  }
 
   return (
     <section
@@ -145,13 +175,26 @@ export const TimeScrubber: React.FC = () => {
               )}
               <span className="truncate">{timeLabel}</span>
             </div>
-            {syncing && <div className="shrink-0 text-xs opacity-80">{COPY.time.syncing}</div>}
+            {syncing ? (
+              <div className="shrink-0 text-xs opacity-80">{COPY.time.syncing}</div>
+            ) : (
+              margin && (
+                <span
+                  id="hc-time-margin"
+                  title={COPY.time.marginHint}
+                  className="font-mono-num shrink-0 text-xs font-semibold text-[var(--hc-text-muted)]"
+                >
+                  <span className="sr-only">{COPY.time.marginName} </span>
+                  {formatMargin(margin.marginC, tempUnit)}
+                </span>
+              )
+            )}
           </div>
           <input
             id="hc-time-slider"
             type="range"
-            min={0}
-            max={Math.max(0, hoursCount - 1)}
+            min={first}
+            max={last}
             step={1}
             value={hourIndex}
             onChange={(e) => {
@@ -163,6 +206,20 @@ export const TimeScrubber: React.FC = () => {
             aria-valuetext={timeLabel}
           />
         </div>
+
+        <button
+          id="hc-calendar-btn"
+          type="button"
+          aria-pressed={calendarOpen}
+          aria-label={COPY.calendar.button}
+          title={COPY.calendar.button}
+          onClick={() => setCalendarOpen(!calendarOpen)}
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 ${
+            calendarOpen ? 'bg-orange-600/15 ring-2 ring-orange-700/70 dark:ring-orange-400/80' : 'hover:bg-black/5 dark:hover:bg-white/10'
+          }`}
+        >
+          <CalendarDays className="h-5 w-5" aria-hidden="true" />
+        </button>
       </div>
     </section>
   );

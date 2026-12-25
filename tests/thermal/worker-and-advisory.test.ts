@@ -170,7 +170,7 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
     const advice = computeGoingOutAdvice(timeline, 12, 121.0);
     expect(advice.runRating).toBe('Avoid');
     expect(advice.sunVsShadeDeltaC).toBe(6.0);
-    expect(advice.bestWindowUtciC).toBe(24);
+    expect(advice.bestHeatIndexC).toBe(33);
     // Never recommends the middle of the night
     const manilaHour = new Date(advice.bestUtcMs! + 8 * 3_600_000).getUTCHours();
     expect(manilaHour).toBeGreaterThanOrEqual(5);

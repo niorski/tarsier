@@ -3,6 +3,7 @@ import {
   createFineSolver,
   explainFinePoint,
   explainFinePointDetailed,
+  heatIndexByHour,
   fineMorphologyAt,
   fineSvf,
   sampleFine,
@@ -648,5 +649,27 @@ describe('speed (generous guard; targets are 60 ms heat_index, 250 ms utci)', ()
     expect(time('utci')).toBeLessThan(2500);
     time('air_temp');
     time('wbgt');
+  });
+});
+
+describe('heat index by hour at one point', () => {
+  const land = makeLand(12, 10, (i, j) => ({ ...((i + j) % 3 === 0 ? DENSE : i % 2 ? GREEN : MIDDLE) }));
+  const weather = makeWeather(3, 3, [120.8, 14.3, 121.3, 14.9], [DAY_UTC, NIGHT_UTC], (x, y, h) => ({
+    ta: (h ? 28 : 33) + x * 0.4, rh: 60 + y * 3, v: 1.5, ghi: h ? 0 : 700, cloud: 20,
+  }));
+
+  it('equals the colour of the map at that point, for every hour and heat island setting', () => {
+    for (const uhi of [true, false]) {
+      const frames = [0, 1].map((h) => frameOf(land, weather, 'heat_index', uhi, h));
+      for (const [i, j] of [[0, 0], [3, 4], [7, 2], [11, 9]] as const) {
+        const [lng, lat] = centreLngLat(land, i, j);
+        const hours = heatIndexByHour(land, weather, lng, lat, uhi)!;
+        for (const h of [0, 1]) expect(hours[h]).toBeCloseTo(sampleFine(frames[h]!, frames[h]!.values, lng, lat)!, 1);
+      }
+    }
+  });
+
+  it('is null outside the land grid', () => {
+    expect(heatIndexByHour(land, weather, 125, 10, true)).toBeNull();
   });
 });

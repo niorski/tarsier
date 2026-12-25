@@ -1,4 +1,5 @@
 import type {
+  HeatComparison,
   HeatIndexLevel,
   MetricId,
   MetricMetadata,
@@ -256,7 +257,6 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#86C79A',
     rgb: [134, 199, 154],
     guidance: 'Little heat risk for most people.',
-    comparison: 'a cool January morning',
   },
   {
     id: 'caution',
@@ -267,7 +267,6 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#FDE047',
     rgb: [253, 224, 71],
     guidance: 'Long activity outdoors can tire you out. Drink water often.',
-    comparison: 'sitting at home with only the electric fan on',
   },
   {
     id: 'extreme_caution',
@@ -278,7 +277,6 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#F59E0B',
     rgb: [245, 158, 11],
     guidance: 'Heat cramps and heat exhaustion are possible. Rest in the shade.',
-    comparison: 'waiting for a jeepney at noon',
   },
   {
     id: 'danger',
@@ -289,7 +287,6 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#DC2626',
     rgb: [220, 38, 38],
     guidance: 'Heat cramps and heat exhaustion are likely. Staying active outdoors can lead to heat stroke.',
-    comparison: 'being trapped in a packed jeepney in noon traffic',
   },
   {
     id: 'extreme_danger',
@@ -300,9 +297,31 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
     hex: '#7F1D1D',
     rgb: [127, 29, 29],
     guidance: 'Heat stroke is highly likely. Stay somewhere cool.',
-    comparison: 'being shut in a tin-roofed kitchen, stove on',
   },
 ];
+
+/**
+ * Everyday objects of roughly that temperature, one every few degrees. Edges sit at .5 like the
+ * levels, and every level edge is also an edge here, so an object never spans two colours.
+ * An aid to imagination, not a measurement.
+ */
+export const HEAT_COMPARISONS: readonly HeatComparison[] = [
+  { minC: -Infinity, maxC: 23.5, object: 'a shaded tile floor' },
+  { minC: 23.5, maxC: 26.5, object: 'a cool swimming pool' },
+  { minC: 26.5, maxC: 29.5, object: 'a glass of water left out' },
+  { minC: 29.5, maxC: 32.5, object: 'a phone in your pocket' },
+  { minC: 32.5, maxC: 36.5, object: 'a warm cup of water' },
+  { minC: 36.5, maxC: 41.5, object: 'a hot shower' },
+  { minC: 41.5, maxC: 46.5, object: 'an overheating phone' },
+  { minC: 46.5, maxC: 51.5, object: 'a hot laptop on your lap' },
+  { minC: 51.5, maxC: Infinity, object: 'a fresh cup of coffee' },
+];
+
+/** The everyday object for a heat index value; null when there is no value. */
+export function comparisonFor(heatIndexC: number): string | null {
+  if (!Number.isFinite(heatIndexC)) return null;
+  return HEAT_COMPARISONS.find((c) => heatIndexC >= c.minC && heatIndexC < c.maxC)?.object ?? null;
+}
 
 /** PAGASA level for a heat index value; null when there is no value. */
 export function classifyHeatIndex(heatIndexC: number): HeatIndexLevel | null {

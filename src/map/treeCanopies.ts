@@ -129,6 +129,25 @@ export function crownTone(heightM: number): number {
   return Math.max(0, Math.min(1, 1 - (heightM - 2) / 16));
 }
 
+/** Crown shapes; the numbers are the ones the shaders use. */
+export const CROWN = { round: 0, broad: 1, tall: 2, clump: 3, palm: 4 } as const;
+export type CrownShape = (typeof CROWN)[keyof typeof CROWN];
+
+/**
+ * A plausible shape for a tree of this size. The data holds height and crown width, not species, so
+ * this gives variety that fits the proportions; it does not say what grows there.
+ */
+export function crownShape(heightM: number, radiusM: number, random: number): CrownShape {
+  if (heightM < 5) return random < 0.7 ? CROWN.clump : CROWN.round;
+  const slender = heightM / (2 * radiusM);
+  if (slender > 1) return random < 0.45 ? CROWN.palm : random < 0.85 ? CROWN.tall : CROWN.round;
+  if (slender < 0.7) return random < 0.55 ? CROWN.broad : random < 0.8 ? CROWN.clump : CROWN.round;
+  if (random < 0.14) return CROWN.palm;
+  if (random < 0.36) return CROWN.tall;
+  if (random < 0.58) return CROWN.broad;
+  return random < 0.8 ? CROWN.clump : CROWN.round;
+}
+
 /** Trees of one square of ground, ready to become one draw call. */
 export interface TreeCell {
   /** Outer edges including the crowns, as Mercator 0..1 */
@@ -140,7 +159,7 @@ export interface TreeCell {
   trees: number[];
 }
 
-export const TREE_FLOATS = 6;
+export const TREE_FLOATS = 8;
 const CELL = 1 / 2 ** 16; // about 600 m
 
 const mercX = (lng: number) => (lng + 180) / 360;
@@ -172,7 +191,7 @@ export function treeCells(trees: TreeCanopies): TreeCell[] {
 /**
  * Per-crown numbers for the renderer, tallest last so tall trees lie over low ones:
  * offset from the cell's west and north edge in metres of Mercator, radius in the same metres,
- * tone, zoom it appears at, and a random number for its shape.
+ * tone, zoom it appears at, a random number, height in the same metres, and crown shape.
  */
 export function packTreeCell(trees: TreeCanopies, cell: TreeCell): Float32Array {
   const n = cell.trees.length;
@@ -193,12 +212,38 @@ export function packTreeCell(trees: TreeCanopies, cell: TreeCell): Float32Array 
   const out = new Float32Array(order.length * TREE_FLOATS);
   order.forEach((i, k) => {
     const random = Math.abs(Math.sin(x[i]! * 12.9898 + y[i]! * 78.233) * 43758.5453) % 1;
+    const height = trees.heightM[cell.trees[i]!]!;
     out.set(
-      [x[i]! / toGround, y[i]! / toGround, radius[i]! / toGround, crownTone(trees.heightM[cell.trees[i]!]!), reveal[i]!, random],
+      [
+        x[i]! / toGround,
+        y[i]! / toGround,
+        radius[i]! / toGround,
+        crownTone(height),
+        reveal[i]!,
+        random,
+        height / toGround,
+        crownShape(height, radius[i]!, (random * 7919) % 1),
+      ],
       k * TREE_FLOATS
     );
   });
   return out;
+}
+
+export interface PreparedCell extends TreeCell {
+  packed: Float32Array | null;
+}
+
+const prepared = new WeakMap<TreeCanopies, PreparedCell[]>();
+
+/** The cells of a tree set, shared by the flat and the 3D layer so each is worked out once. */
+export function preparedCells(trees: TreeCanopies): PreparedCell[] {
+  let cells = prepared.get(trees);
+  if (!cells) {
+    cells = treeCells(trees).map((c) => ({ ...c, packed: null }));
+    prepared.set(trees, cells);
+  }
+  return cells;
 }
 
 export const MERCATOR_M = EARTH_M;

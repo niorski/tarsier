@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { SurfaceHeatInfo } from '../data/metroManila';
 import type { GreenSpaceCollection, TreeCanopies, MapTheme } from '../map/BasemapAdapter';
+import type { HourHeat } from '../thermal/activities';
 import type { FinePointSummary } from '../thermal/fineTypes';
 import type {
   ColorRenderMode,
@@ -142,6 +143,8 @@ export interface MapStoreState {
   // Map appearance & 3D
   theme: MapTheme;
   is3D: boolean;
+  /** 0 = solid 3D buildings that hide what stands behind them, up to 0.8 */
+  buildingTransparency: number;
   terrainEnabled: boolean;
 
   // Layer & rendering
@@ -198,6 +201,16 @@ export interface MapStoreState {
 
   // Inspection, comparison & about modal
   hoverReadout: HoverReadout | null;
+  /** Activity whose coolest hours are listed; null while that panel is closed */
+  activityId: string | null;
+  /** The two-week calendar is open */
+  calendarOpen: boolean;
+  /** Day picked in the calendar or the best-time list (0 = today); null until one is picked */
+  planDay: number | null;
+  /** Hourly heat index the calendar and the list are worked out from; `timeline` is empty where there is no forecast */
+  bestTimePlace: { pinned: boolean; name: string | null; lngLat: [number, number]; timeline: HourHeat[] } | null;
+  /** What the map shows at its centre, for the line in the key */
+  centerReadout: HoverReadout | null;
   /** Small readout left by a tap; it is not a pin. `readout` is null where there is no data. */
   peek: { lngLat: [number, number]; point: [number, number]; readout: HoverReadout | null } | null;
   /** The next tap drops the pin */
@@ -214,6 +227,7 @@ export interface MapStoreState {
   // Actions
   setTheme: (theme: MapTheme) => void;
   set3D: (enabled: boolean) => void;
+  setBuildingTransparency: (transparency: number) => void;
   setTerrainEnabled: (enabled: boolean) => void;
   setMapView: (view: MapView) => void;
   setShowCityOutlines: (show: boolean) => void;
@@ -251,6 +265,9 @@ export interface MapStoreState {
   }) => void;
   showToast: (kind: ToastNotice['kind'], message: string) => void;
   clearToast: () => void;
+  setActivityId: (activityId: string | null) => void;
+  setCalendarOpen: (open: boolean) => void;
+  setPlanDay: (planDay: number | null) => void;
   setHoverReadout: (hover: HoverReadout | null) => void;
   setPeek: (peek: MapStoreState['peek']) => void;
   setPlacingPin: (on: boolean) => void;
@@ -272,6 +289,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   theme: hashInit.theme ?? 'light',
   is3D: hashInit.is3D ?? false,
+  buildingTransparency: 0,
   terrainEnabled: false,
 
   mapView: hashInit.mapView ?? 'feels_like',
@@ -313,6 +331,11 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   toast: null,
 
   hoverReadout: null,
+  activityId: null,
+  calendarOpen: false,
+  planDay: null,
+  bestTimePlace: null,
+  centerReadout: null,
   peek: null,
   isPlacingPin: false,
   pinRequest: null,
@@ -327,6 +350,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
 
   setTheme: (theme) => set({ theme }),
   set3D: (is3D) => set({ is3D }),
+  setBuildingTransparency: (buildingTransparency) => set({ buildingTransparency }),
   setTerrainEnabled: (terrainEnabled) => set({ terrainEnabled }),
   setMapView: (mapView) => set({ mapView }),
   setShowCityOutlines: (showCityOutlines) => set({ showCityOutlines }),
@@ -374,6 +398,14 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   setStatusFlags: (flags) => set((s) => ({ ...s, ...flags })),
   showToast: (kind, message) => set({ toast: { id: Date.now(), kind, message } }),
   clearToast: () => set({ toast: null }),
+  setActivityId: (activityId) =>
+    set({ activityId, calendarOpen: false, planDay: null, bestTimePlace: null, peek: null }),
+  setCalendarOpen: (calendarOpen) => {
+    // The calendar needs the longest forecast; the slider and map then reach every day on it
+    if (calendarOpen) get().setHorizon('14d');
+    set({ calendarOpen, peek: null });
+  },
+  setPlanDay: (planDay) => set({ planDay }),
   setHoverReadout: (hoverReadout) => set({ hoverReadout }),
   setPeek: (peek) => set({ peek }),
   setPlacingPin: (isPlacingPin) => set({ isPlacingPin, peek: null }),

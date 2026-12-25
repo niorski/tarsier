@@ -32,7 +32,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   await expect(page.locator('#hc-uncertainty-badge')).toHaveCount(0);
   await page.click('#hc-options-btn');
   await expect(page.locator('#hc-options-panel')).toBeVisible();
-  await expect(page.locator('#hc-uncertainty-badge')).toBeVisible();
+  await expect(page.locator('#hc-margin-info')).toBeVisible();
 
   // Wait deterministically for initial weather grid fetch response & Web Worker completion
   await expect.poll(() => forecastResponseCount, { timeout: 18_000 }).toBeGreaterThanOrEqual(1);
@@ -93,17 +93,22 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
 
   // Test horizon progression & uncertainty % increase (48h -> 14d); these live under Options
   await page.click('#hc-options-btn');
-  const badge48 = await page.locator('#hc-uncertainty-badge').innerText();
-  const pct48 = Number(badge48.match(/(\d+)%/)?.[1] ?? 0);
-
+  // The UTCI layer has no measured margin, only the rough estimate
+  const pct48 = Number((await page.locator('#hc-uncertainty-badge').innerText()).match(/(\d+)%/)?.[1] ?? 0);
   await page.click('#hc-horizon-14d');
   await page.waitForTimeout(1800);
-  const sliderMax14 = await page.locator('#hc-time-slider').getAttribute('max');
-  await page.locator('#hc-time-slider').fill(String(Number(sliderMax14 ?? 300)));
-  await page.waitForTimeout(300);
-  const badge14 = await page.locator('#hc-uncertainty-badge').innerText();
-  const pct14 = Number(badge14.match(/(\d+)%/)?.[1] ?? 0);
-  expect(pct14).toBeGreaterThan(pct48);
+  await page.keyboard.press('Escape');
+  await page.click('#hc-calendar-btn');
+  await page.click('#hc-calendar-days [data-day="10"]');
+  // The calendar lists the heat index, so the map shows that layer
+  await expect(page.locator('#hc-legend-title')).toHaveText('How hot it feels');
+  await page.click('#hc-calendar-close');
+  await page.click('#hc-options-btn');
+  await expect(page.locator('#hc-margin-info')).toContainText('±5°C');
+  await page.click('#hc-layer-utci');
+  await expect
+    .poll(async () => Number((await page.locator('#hc-uncertainty-badge').innerText()).match(/(\d+)%/)?.[1] ?? 0))
+    .toBeGreaterThan(pct48);
 
   // Climate horizons and the relocation score are no longer offered
   await expect(page.locator('#hc-horizon-2035, #hc-horizon-2050, #hc-tab-livability')).toHaveCount(0);

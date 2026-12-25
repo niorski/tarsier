@@ -332,7 +332,7 @@ test.describe("Three levels of detail", () => {
       "#hc-3d-btn",
       "#hc-exposure-sun",
       "#hc-horizon-14d",
-      "#hc-uncertainty-badge",
+      "#hc-margin-info",
       "#hc-layer-utci",
     ]) {
       await expect(page.locator(id), id).toBeAttached();

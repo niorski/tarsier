@@ -148,3 +148,115 @@ test('the 2D fallback draws a green outline that the toggle hides', async ({ pag
   await toggleNature(page, false);
   await expect.poll(async () => greenShare(await patch(page, edge, 16, 16))).toBeLessThan(0.02);
 });
+
+test('a tower hides the trees and outline behind it, also after a style switch', async ({ page }) => {
+  await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  // Makati, tilted, looking at Manila South Cemetery with a tower standing in front of it
+  await page.goto('/#lat=14.5615&lng=121.0205&z=15.3&3d=1', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const tower = { x: 491, y: 260 };
+  const trees = { x: 430, y: 225 };
+  const grey = async () => {
+    const rgb = await patch(page, tower, 16, 60);
+    let n = 0;
+    // The heat colours are far from grey, so this is true only once the building is drawn
+    for (let i = 0; i < rgb.length; i += 3) {
+      if (Math.abs(rgb[i]! - rgb[i + 1]!) < 30 && rgb[i + 2]! >= rgb[i]!) n++;
+    }
+    return n / (rgb.length / 3);
+  };
+  for (const style of [null, 'Detailed']) {
+    if (style) {
+      await page.click('#hc-options-btn');
+      await page.getByRole('button', { name: new RegExp(`^${style}`) }).click();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(1500);
+    }
+    await expect
+      .poll(async () => greenShare(await patch(page, trees, 50, 40)), { timeout: 20_000 })
+      .toBeGreaterThan(0.1);
+    await expect.poll(grey, { timeout: 20_000 }).toBeGreaterThan(0.97);
+    expect(greenShare(await patch(page, tower, 16, 60))).toBeLessThan(0.01);
+  }
+});
+
+test('trees stand up with 3D buildings, also on 3D terrain, with a disclaimer', async ({ page }) => {
+  await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  await page.goto('/#lat=14.6505&lng=121.0750&z=16.2', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const note = page.locator('#hc-solid-trees-note');
+  await expect(note).toHaveCount(0);
+
+  await page.click('#hc-options-btn');
+  await expect(page.locator('#hc-3d-trees-hint')).toContainText('do not reflect the actual existing vegetation');
+  await page.click('#hc-3d-btn');
+  await expect(note).toContainText('do not reflect the actual existing vegetation');
+  // Flat shadows are too faint to count as green: only standing trees do
+  const campus = { x: 260, y: 430 };
+  const green = async () => greenShare(await patch(page, campus, 300, 120));
+  await page.keyboard.press('Escape'); // the panel covers that spot
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.1);
+
+  await page.click('#hc-options-btn');
+  await page.click('#hc-terrain-btn');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  await expect.poll(green, { timeout: 30_000 }).toBeGreaterThan(0.1);
+
+  await page.click('#hc-options-btn');
+  await page.click('#hc-3d-btn');
+  await expect(note).toHaveCount(0);
+});
+
+test('buildings are solid until made see-through, and then show the 3D trees behind them', async ({ page }) => {
+  const counters = await mockOpenMeteo(page);
+  await page.setViewportSize({ width: 1000, height: 660 });
+  await page.goto('/#lat=14.5822&lng=120.9785&z=17', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  const slider = page.locator('#hc-building-transparency');
+  const set = async (value: string) => {
+    await page.click('#hc-options-btn');
+    await slider.fill(value);
+    await page.keyboard.press('Escape');
+  };
+  await page.click('#hc-options-btn');
+  await expect(slider).toHaveCount(0);
+  await page.click('#hc-3d-btn');
+  await expect(slider).toHaveValue('0');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Solid');
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', '10%');
+  await slider.fill('0');
+  await page.keyboard.press('Escape');
+
+  // A building on yellow (warm) ground with a tree behind it, at the edge of Rizal Park. Only the tree
+  // standing behind it can turn this spot green: its flat shadow is too faint, and no outline runs there.
+  const spot = () => patch(page, { x: 545, y: 495 }, 30, 30);
+  const green = async () => greenShare(await spot());
+  const solid = async () => {
+    const rgb = await spot();
+    let grey = 0;
+    for (let k = 0; k < rgb.length; k += 3) if (rgb[k + 2]! >= rgb[k]! && rgb[k + 1]! - rgb[k]! < 18) grey++;
+    return grey / (rgb.length / 3);
+  };
+  await expect.poll(solid, { timeout: 20_000 }).toBeGreaterThan(0.97);
+  await page.waitForTimeout(1000);
+  const requests = counters.forecastRequests;
+  await set('0.8');
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.5);
+  expect(counters.forecastRequests).toBe(requests);
+
+  // Kept through a style switch
+  await page.click('#hc-options-btn');
+  await page.getByRole('button', { name: /^Detailed/ }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  await expect.poll(green, { timeout: 20_000 }).toBeGreaterThan(0.5);
+
+  await set('0');
+  // This style draws a small place icon on part of the spot
+  await expect.poll(solid, { timeout: 20_000 }).toBeGreaterThan(0.8);
+});

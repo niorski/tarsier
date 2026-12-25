@@ -110,6 +110,8 @@ export interface BasemapAdapter {
   /** Pans just enough that a point sits between `top` and `bottom` (fractions of the map height). */
   keepVisible(lngLat: [number, number], band: { top: number; bottom: number }): void;
   set3DMode(enabled: boolean): void;
+  /** 0 = solid 3D buildings that hide what stands behind them; 1 = invisible. */
+  setBuildingTransparency(transparency: number): void;
   setTerrainEnabled(enabled: boolean): void;
   setSunPosition(azimuthDeg: number, altitudeDeg: number): void;
   setThermalOverlay(

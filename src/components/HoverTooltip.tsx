@@ -1,9 +1,32 @@
 import React from 'react';
 import { useMapStore } from '../store/useMapStore';
 import { scalarColor } from '../thermal/colormaps';
-import { classifyHeatIndex, scalarMetadata } from '../thermal/constants';
+import { classifyHeatIndex, comparisonFor, scalarMetadata } from '../thermal/constants';
 import { formatTemp } from '../utils/format';
 import { COPY } from './copy';
+
+const WIDTH = 236;
+const HEIGHT = 84;
+
+/** True when nothing of the interface covers the map at these corners. */
+function isOverMap(x: number, y: number): boolean {
+  return [
+    [x, y],
+    [x + WIDTH, y],
+    [x, y + HEIGHT],
+    [x + WIDTH, y + HEIGHT],
+  ].every(([cx, cy]) => document.elementFromPoint(cx!, cy!)?.closest('#hc-map-canvas'));
+}
+
+/** Beside the pointer, on whichever side is free; null where every side would cover the controls. */
+function placeBeside([px, py]: [number, number]): [number, number] | null {
+  for (const y of [py - 18, py + 18, py - HEIGHT - 12]) {
+    for (const x of [px + 16, px - WIDTH - 16]) {
+      if (isOverMap(x, y)) return [x, y];
+    }
+  }
+  return null;
+}
 
 /** Small readout that follows the pointer on devices with a mouse. */
 export const HoverTooltip: React.FC = () => {
@@ -27,13 +50,16 @@ export const HoverTooltip: React.FC = () => {
   const meta = scalarMetadata(isGround ? 'surface_heat' : activeMetric);
   const level = isLevels ? classifyHeatIndex(hover.value) : null;
   const label = isGround ? COPY.ground.title : isLevels ? COPY.layers.feelsLike : meta.shortName;
-  const x = Math.min(window.innerWidth - 230, Math.max(12, hover.point[0] + 16));
-  const y = Math.min(window.innerHeight - 90, Math.max(72, hover.point[1] - 18));
+  const comparison = isLevels ? comparisonFor(hover.value) : null;
+  // The key still marks the value when there is no room for the label
+  const at = placeBeside(hover.point);
+  if (!at) return null;
+  const [x, y] = at;
 
   return (
     <div
       id="hc-hover-tooltip"
-      className="hc-tooltip-fast pointer-events-none fixed top-0 left-0 z-30 rounded-xl px-2.5 py-1.5 text-sm"
+      className="hc-tooltip-fast pointer-events-none fixed top-0 left-0 z-30 max-w-[236px] rounded-xl px-2.5 py-1.5 text-sm"
       style={{ transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)` }}
     >
       <div className="flex items-center gap-2">
@@ -52,6 +78,11 @@ export const HoverTooltip: React.FC = () => {
         </span>
       </div>
       {level && <div className="text-xs font-semibold">{level.label}</div>}
+      {comparison && (
+        <div id="hc-hover-comparison" className="text-xs leading-snug">
+          {COPY.card.comparison(comparison)}
+        </div>
+      )}
       {isGround && (
         <div className="text-xs">
           {COPY.card.groundRank(Math.round(hover.value))}
