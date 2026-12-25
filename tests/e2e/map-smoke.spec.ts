@@ -104,7 +104,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   await expect(page.locator('#hc-legend-title')).toHaveText('How hot it feels');
   await page.click('#hc-calendar-close');
   await page.click('#hc-options-btn');
-  await expect(page.locator('#hc-margin-info')).toContainText('±5°C');
+  await expect(page.locator('#hc-margin-info')).toContainText('±4°C');
   await page.click('#hc-layer-utci');
   await expect
     .poll(async () => Number((await page.locator('#hc-uncertainty-badge').innerText()).match(/(\d+)%/)?.[1] ?? 0))

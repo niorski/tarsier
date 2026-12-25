@@ -4,11 +4,11 @@ import type { HourHeat } from './activities';
 export const CALENDAR_DAYS = 14;
 
 /**
- * How far past forecasts of the heat index in Metro Manila were from what weather stations then
- * measured: on 8 of 10 days, no further than this. One value per day ahead, today first.
+ * How far past forecasts of the heat index in Metro Manila, corrected as in stationCorrection.ts, were
+ * from what weather stations then measured: on 8 of 10 days, no further than this. One value per day ahead, today first.
  * Method, sources and full table: docs/08-forecast-margin.md. Rebuild: scripts/forecast-margin.
  */
-export const FORECAST_MARGIN_C: readonly number[] = [4.1, 4.4, 4.8, 4.8, 4.8, 4.8, 4.9, 4.9, 4.9, 5.1, 5.1, 5.1, 5.1, 5.1];
+export const FORECAST_MARGIN_C: readonly number[] = [3.2, 3.5, 3.6, 3.6, 3.6, 3.7, 3.8, 4.1, 4.1, 4.2, 4.2, 4.2, 4.2, 4.2];
 
 /** How much a day's forecast says beyond what is usual for the season, from the same comparison. */
 export type DayTrust = 'forecast' | 'rough' | 'season';

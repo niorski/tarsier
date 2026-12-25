@@ -56,6 +56,41 @@ describe('OpenMeteoProvider requests', () => {
     expect(payload.v10Ms[0]).toBe(2);
   });
 
+  it('corrects Metro Manila once, the same on the map and for one place, and leaves other places alone', async () => {
+    let refuse = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (refuse) return new Response('{}', { status: 400 });
+        if (url.includes('ensemble')) return new Response('[]', { status: 200 });
+        const n = new URL(url).searchParams.get('latitude')!.split(',').length;
+        return new Response(JSON.stringify(forecastBody(n, 3)), { status: 200 });
+      })
+    );
+    const provider = new OpenMeteoProvider();
+    const grid = buildSnappedGrid({ west: 121.0, south: 14.55, east: 121.02, north: 14.57, zoom: 14 });
+    const first = await provider.fetchWeatherGrid(grid, '48h');
+    const again = await provider.fetchWeatherGrid(grid, '48h');
+    const point = await provider.fetchPointDetail(14.56, 121.01, '48h');
+    const middle = 3 * grid.width + 3;
+    expect(first.payload.taC[middle]).toBeCloseTo(30 + 1.32 * 0.5 + 0.95 * 0.5, 3); // 8 AM: halfway
+    expect(again.fromCache).toBe(true);
+    expect(again.payload).toBe(first.payload);
+    expect(point.taC[0]).toBeCloseTo(first.payload.taC[middle]!, 4);
+    expect(point.rhPct[0]).toBeCloseTo(first.payload.rhPct[middle]!, 3);
+
+    const cebu = buildSnappedGrid({ west: 123.88, south: 10.31, east: 123.9, north: 10.33, zoom: 14 });
+    expect((await provider.fetchWeatherGrid(cebu, '48h')).payload.taC[0]).toBe(30);
+
+    // A saved forecast shown after a refusal is corrected once as well
+    refuse = true;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 3_600_000 });
+    const saved = await provider.fetchWeatherGrid(grid, '48h');
+    vi.useRealTimers();
+    expect(saved.staleFetchedAtMs).toBeDefined();
+    expect(saved.payload.taC[middle]).toBeCloseTo(first.payload.taC[middle]!, 4);
+  });
+
   it('takes ensemble spread from the matching ECMWF ensemble with instantaneous radiation', async () => {
     const urls: string[] = [];
     vi.stubGlobal(
