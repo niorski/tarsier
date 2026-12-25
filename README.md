@@ -13,7 +13,7 @@ It is a free public-good and portfolio project. It is **not an official PAGASA p
 3. **Pin a place.** Press "Pin here" on a tapped spot, or "Pin a place" and then the map. The card says what the level means, how much shade helps, and the best and hottest times to be outside.
 4. **Why here?** Why the spot is hotter or cooler (packed buildings, pavement, few trees, water nearby), and every measurement behind it.
 
-Green spaces are marked with an outline and small trees, never a colour fill: colour on this map always means heat.
+Green spaces are marked with an outline and hand-drawn-style trees (painted by `scripts/trees/paint.py`), never a colour fill: colour on this map always means heat.
 
 A second layer, **Ground heat**, shows how hot the ground and roofs get, seen by satellite.
 

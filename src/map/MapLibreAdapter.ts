@@ -53,6 +53,7 @@ import {
 } from './styles';
 import { TreeCanopyLayer } from './treeCanopyLayer';
 import { TreeSolidLayer } from './treeSolidLayer';
+import { sunFrom } from './treeSheets';
 import {
   extractNearbyBuildings,
   extractViewportBuildings,
@@ -121,7 +122,7 @@ export class MapLibreAdapter implements BasemapAdapter {
   private scalarLayer = new ScalarFieldLayer();
   private treeLayer = new TreeCanopyLayer();
   /** The same trees standing up, shown with the 3D buildings */
-  private solidTreeLayer = new TreeSolidLayer();
+  private solidTreeLayer = new TreeSolidLayer(() => this.syncSolidTrees());
   private currentTheme: MapTheme = 'light';
   private styleTier: StyleTier = 'primary';
   private styleLoadedForCurrentTier = false;
@@ -561,6 +562,9 @@ export class MapLibreAdapter implements BasemapAdapter {
   setSunPosition(azimuthDeg: number, altitudeDeg: number): void {
     this.sunAzimuth = azimuthDeg;
     this.sunAltitude = altitudeDeg;
+    const sun = sunFrom(azimuthDeg, altitudeDeg);
+    this.treeLayer.setSun(sun);
+    this.solidTreeLayer.setSun(sun);
     this.syncLight();
   }
 
@@ -632,6 +636,8 @@ export class MapLibreAdapter implements BasemapAdapter {
     const map = this.map;
     if (!map) return;
     try {
+      this.treeLayer.setTheme(this.currentTheme);
+      this.solidTreeLayer.setTheme(this.currentTheme);
       this.greenData ??= buildGreenSpaceMapData(this.latestGreenSpaces);
       const sources: Array<[string, GeoJSON.FeatureCollection]> = [
         [GREEN_OUTLINE_SOURCE_ID, this.greenData.outlines],
@@ -704,7 +710,8 @@ export class MapLibreAdapter implements BasemapAdapter {
   /** Trees stand up only together with the 3D buildings. */
   private syncSolidTrees(): void {
     const on = this.is3D && this.naturalFeaturesVisible;
-    this.treeLayer.setUnderSolid(on);
+    // The flat drawings stay until the standing ones have loaded
+    this.treeLayer.setUnderSolid(on && this.solidTreeLayer.ready);
     if (this.map?.getLayer(this.solidTreeLayer.id)) {
       this.map.setLayoutProperty(this.solidTreeLayer.id, 'visibility', on ? 'visible' : 'none');
     }

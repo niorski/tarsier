@@ -1,27 +1,43 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
-import type { TreeCanopies } from './BasemapAdapter';
+import type { MapTheme, TreeCanopies } from './BasemapAdapter';
 import { MERCATOR_M, minCrownPx, packTreeCell, preparedCells, TREE_FLOATS, type PreparedCell } from './treeCanopies';
-import { cellMatrix, linkProgram, solidShare, TREE_OPACITY } from './treeCanopyLayer';
-
-/** Points around and rings up a crown. Fourteen points give a palm its seven fronds. */
-const AROUND = 14;
-const RINGS = 6;
+import { cellMatrix, linkProgram, solidShare } from './treeCanopyLayer';
+import {
+  MODEL_HEIGHT, PAINT_GLSL, PAINT_UNIFORMS, REACH, setPaint, STANDING_SHEET, sunFrom, TILTS, treePaint, TreeSheet, type Sun,
+} from './treeSheets';
 
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
-layout(location = 0) in vec4 a_point; // unit sphere, or trunk (z 0..1) when w is 1
+layout(location = 0) in vec2 a_corner;  // across and up the drawing, 0..1
 layout(location = 1) in vec4 a_tree;  // x, y, radius (Mercator metres from the cell corner), tone
 layout(location = 2) in vec4 a_more;  // zoom it appears at, random 0..1, height, crown shape
 layout(location = 3) in float a_ground; // height of the ground
 uniform mat4 u_matrix;
+uniform vec3 u_eye;                   // the eye, in the metres of the cell
 uniform float u_metres_per_px;
 uniform float u_min_px;
 uniform float u_zoom;
 uniform float u_rise;
+uniform float u_view_px;              // the eye is this many pixels from the middle of the screen
+uniform float u_cell_px;              // width of one drawing on the sheet
+uniform vec4 u_sun;                   // towards the sun: east, south, up; and daylight 0..1
+out vec2 v_at;
+flat out vec4 v_cells;                // columns of the two directions (x, y), rows of the two tilts (z, w)
+flat out vec2 v_shift;                // extra columns for the two tilts
+flat out vec2 v_mix;                  // share of the second direction, share of the second tilt
+flat out vec3 v_sun;                  // the sun as seen from the eye: right, up, towards
+flat out vec2 v_crown;                // middle and half height of the crown in the drawing
 out float v_tone;
-out float v_trunk;
-out float v_light;
-out float v_up;
+flat out float v_fine;
+flat out float v_lod;
+
+const float HEIGHTS[5] = float[5](${MODEL_HEIGHT.map((h) => h.toFixed(1)).join(', ')});
+const float TILTS[4] = float[4](${TILTS.map((t) => t.toFixed(1)).join(', ')});
+
+// Without the empty margins: half width by shape, then lowest and highest by tilt
+const float HALF_WIDTHS[5] = float[5](1.13, 1.16, 1.13, 1.2, 1.24);
+const float LOWEST[4] = float[4](0.06, 0.14, 0.12, 0.06);
+const float HIGHEST[4] = float[4](0.93, 0.92, 0.94, 1.0);
 
 void main() {
   float shown = smoothstep(a_more.x - 0.5, a_more.x + 0.05, u_zoom) * u_rise;
@@ -29,117 +45,117 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  float shape = a_more.w;
+  int shape = int(a_more.w + 0.5);
   float real = a_tree.z / u_metres_per_px;
   float px = sqrt(real * real + u_min_px * u_min_px);
   float r = px * u_metres_per_px * mix(0.6, 1.0, shown);
-  float tall = a_more.z * min(px / real, 1.5) * shown;
-  tall = max(tall, r * 0.9 * shown);
+  float tall = max(a_more.z * min(px / real, 1.5), r * 0.9) * shown;
 
-  vec3 p = a_point.xyz;
-  float a = atan(p.y, p.x);
-  float turn = a_more.y * 6.2832;
-  float base = 0.28;                        // where the crown starts, as a share of the height
-  if (shape < 0.5) {                        // round, gently uneven
-    p.xy *= 1.0 + 0.07 * cos(3.0 * a + turn);
-  } else if (shape < 1.5) {                 // broad and flat like an umbrella
-    base = 0.5;
-    p.xy *= 1.08 + 0.09 * cos(5.0 * a + turn);
-    p.z = p.z > 0.0 ? p.z * 0.9 : p.z * 0.55;
-  } else if (shape < 2.5) {                 // slender
-    base = 0.16;
-    p.xy *= vec2(0.82, 0.7) * (1.0 - 0.22 * p.z);
-  } else if (shape < 3.5) {                 // a low clump
-    base = 0.04;
-    float lump = 0.16 * cos(3.0 * a + turn) + 0.1 * cos(4.0 * p.z + 2.0 * a);
-    p *= 1.0 + lump;
-  }
-  float crown = tall * (1.0 - base) * 0.5;  // half the crown's height
-  float z = tall * base + crown * (1.0 + p.z);
-  vec2 flat_xy = p.xy * r;
-  vec3 facing = normalize(vec3(a_point.xy, a_point.z + 0.15));
-  if (shape > 3.5) {                        // palm: seven drooping fronds on a long trunk
-    base = 0.86;
-    float frond = mod(floor(a / 6.2832 * 14.0 + 14.5), 2.0);
-    float reach = length(a_point.xy) * mix(0.3, 1.2, frond);
-    flat_xy = normalize(a_point.xy + 1e-5) * reach * r;
-    z = tall * (0.97 - 0.3 * reach * reach + 0.05 * a_point.z);
-    facing = vec3(0.0, 0.0, 0.7);
-  }
-  if (a_point.w > 0.5) {
-    float thick = max(0.09 * r, 0.7 * u_metres_per_px);
-    flat_xy = a_point.xy * thick;
-    z = a_point.z * tall * (base + 0.1);
-    facing = vec3(a_point.xy, 0.2);
-  }
-  float c = cos(turn);
-  float n = sin(turn);
-  vec2 turned = vec2(flat_xy.x * c - flat_xy.y * n, flat_xy.x * n + flat_xy.y * c);
-  vec2 out_xy = vec2(facing.x * c - facing.y * n, facing.x * n + facing.y * c);
-  v_light = dot(vec3(out_xy, facing.z), vec3(-0.42, -0.5, 0.75));
-  v_up = clamp(z / max(tall, 1e-3), 0.0, 1.0);
+  // Where the eye is, seen from this tree
+  vec3 foot = vec3(a_tree.xy, a_ground);
+  vec3 eye = u_eye - foot - vec3(0.0, 0.0, 0.6 * tall);
+  float flat_eye = max(length(eye.xy), 1e-3);
+  vec2 away = -eye.xy / flat_eye;
+  float e = clamp(atan(eye.z, flat_eye), 0.05, 1.5);
+  vec3 right = vec3(-away.y, away.x, 0.0);
+  vec3 up = vec3(away * sin(e), cos(e));
+
+  // The two nearest directions and tilts; the change-over is short, so drawings rarely overlap
+  float turn = fract((atan(away.x, -away.y)) / 6.2832 + a_more.y) * ${STANDING_SHEET.directions}.0;
+  float d0 = floor(turn);
+  v_mix.x = smoothstep(0.42, 0.58, turn - d0);
+  float deg = degrees(e);
+  int t0 = deg < TILTS[1] ? 0 : deg < TILTS[2] ? 1 : 2;
+  v_mix.y = smoothstep(0.38, 0.62, (deg - TILTS[t0]) / (TILTS[t0 + 1] - TILTS[t0]));
+  float line = float(shape * ${TILTS.length} + t0);
+  v_cells = vec4(d0, mod(d0 + 1.0, ${STANDING_SHEET.directions}.0), floor(line / 2.0), floor((line + 1.0) / 2.0));
+  v_shift = ${STANDING_SHEET.directions}.0 * vec2(mod(line, 2.0), mod(line + 1.0, 2.0));
+
+  // The same edges as frame() in scripts/trees/paint.py, stretched to the height of this tree
+  float h = HEIGHTS[shape];
+  float low = -${REACH} * sin(e) - 0.06;
+  float high = h * cos(e) + ${(REACH - 0.1).toFixed(2)} * sin(e) + 0.1;
+  float k = clamp(tall / r, 0.6 * h, 1.7 * h) / h;
+  float stretch = mix(1.0, k, cos(e));
+  vec2 part = vec2(
+    0.5 + (a_corner.x - 0.5) * HALF_WIDTHS[shape] / ${REACH},
+    mix(min(LOWEST[t0], LOWEST[t0 + 1]), max(HIGHEST[t0], HIGHEST[t0 + 1]), a_corner.y)
+  );
+  float y = mix(low, high, part.y);
+  float x = (part.x * 2.0 - 1.0) * ${REACH};
+  vec3 at = foot + r * (right * x + up * y * stretch);
+
+  v_at = part;
   v_tone = a_tree.w;
-  v_trunk = a_point.w;
-  gl_Position = u_matrix * vec4(a_tree.xy + turned, a_ground + z, 1.0);
+  v_fine = smoothstep(6.0, 17.0, px);
+  v_crown = vec2((h * 0.62 * cos(e) - low) / (high - low), (0.38 * h * cos(e) + sin(e)) / (high - low));
+  v_sun = vec3(dot(u_sun.xyz, right), dot(u_sun.xyz, up), dot(u_sun.xyz, normalize(eye))) * u_sun.w;
+  gl_Position = u_matrix * vec4(at, 1.0);
+  // Which size of the sheet fits the size on the screen, a little sharper than exact
+  float wide = 2.0 * ${REACH} * r / length(eye) * u_view_px;
+  v_lod = max(0.0, log2(u_cell_px / max(wide, 1.0)) - 0.4);
+  // One depth for the whole tree, that of its middle: a flat drawing must not cut into the ground
+  vec4 middle = u_matrix * vec4(foot + vec3(0.0, 0.0, 0.5 * tall), 1.0);
+  gl_Position.z = middle.z / middle.w * gl_Position.w;
 }
 `;
 
 const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
+in vec2 v_at;
 in float v_tone;
-in float v_trunk;
-in float v_light;
-in float v_up;
-uniform float u_opacity;
+flat in float v_fine;
+flat in float v_lod;
+flat in vec4 v_cells;
+flat in vec2 v_shift;
+flat in vec2 v_mix;
+flat in vec3 v_sun;
+flat in vec2 v_crown;
+uniform sampler2D u_sheet;
+uniform bool u_solid_only;
 out vec4 color;
+${PAINT_GLSL}
+vec3 drawing(float column, float row) {
+  vec2 at = vec2(v_at.x, 1.0 - v_at.y);
+  vec2 size = vec2(${STANDING_SHEET.columns}.0, ${STANDING_SHEET.rows}.0);
+  return textureLod(u_sheet, (vec2(column, row) + at) / size, v_lod).rgb;
+}
 
-const vec3 DEEP = vec3(0.106, 0.357, 0.220);
-const vec3 MIDDLE = vec3(0.239, 0.561, 0.298);
-const vec3 FRESH = vec3(0.698, 0.855, 0.463);
-const vec3 TRUNK = vec3(0.42, 0.36, 0.28);
+vec3 turned(float shift, float row) {
+  vec3 s = drawing(v_cells.x + shift, row);
+  return v_mix.x > 0.0 ? mix(s, drawing(v_cells.y + shift, row), v_mix.x) : s;
+}
 
 void main() {
-  // The same ombre as the flat trees, fresher towards the top and the light
-  float t = clamp(0.62 * v_tone + 0.26 * v_up + 0.24 * v_light, 0.0, 1.0);
-  vec3 green = t < 0.5 ? mix(DEEP, MIDDLE, t * 2.0) : mix(MIDDLE, FRESH, t * 2.0 - 1.0);
-  vec3 c = mix(green, TRUNK, step(0.5, v_trunk));
-  color = vec4(c * u_opacity, u_opacity);
+  // Most trees need one drawing only; the rest are on their way from one to the next
+  vec3 s = v_mix.y < 1.0 ? turned(v_shift.x, v_cells.z) : turned(v_shift.y, v_cells.w);
+  if (v_mix.y > 0.0 && v_mix.y < 1.0) s = mix(s, turned(v_shift.y, v_cells.w), v_mix.y);
+  if (u_solid_only) {
+    if (max(s.b, s.r) < 0.55) discard;
+    color = vec4(0.0);
+    return;
+  }
+  // Light on a rounded crown
+  vec2 q = vec2((v_at.x - 0.5) * 2.0 * ${REACH}, (v_at.y - v_crown.x) / v_crown.y);
+  vec3 facing = vec3(q, sqrt(max(0.0, 1.0 - dot(q, q))));
+  color = paint(s, v_tone, dot(facing, v_sun) * 1.1 - 0.35 * length(v_sun), v_fine);
 }
 `;
 
-const UNIFORMS = ['u_matrix', 'u_metres_per_px', 'u_min_px', 'u_zoom', 'u_rise', 'u_opacity'] as const;
+const UNIFORMS = [
+  'u_matrix', 'u_eye', 'u_metres_per_px', 'u_min_px', 'u_zoom', 'u_rise', 'u_view_px', 'u_cell_px', 'u_sun', 'u_sheet', 'u_solid_only',
+  ...PAINT_UNIFORMS,
+] as const;
 type Uniforms = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 
-/** One crown and one trunk: unit shapes the shader bends into each tree. */
-export function treeMesh(): { points: Float32Array; triangles: Uint16Array } {
-  const points: number[] = [];
-  const triangles: number[] = [];
-  const band = (start: number, around: number, rings: number) => {
-    for (let j = 0; j < rings; j++) {
-      for (let i = 0; i < around; i++) {
-        const a = start + j * around + i;
-        const b = start + j * around + ((i + 1) % around);
-        triangles.push(a, b, a + around, b, b + around, a + around);
-      }
-    }
-  };
-  for (let j = 0; j <= RINGS; j++) {
-    const up = -Math.PI / 2 + (Math.PI * j) / RINGS;
-    for (let i = 0; i < AROUND; i++) {
-      const a = (2 * Math.PI * i) / AROUND;
-      points.push(Math.cos(up) * Math.cos(a), Math.cos(up) * Math.sin(a), Math.sin(up), 0);
-    }
-  }
-  band(0, AROUND, RINGS);
-  const trunk = points.length / 4;
-  for (const z of [0, 1]) {
-    for (let i = 0; i < 5; i++) {
-      const a = (2 * Math.PI * i) / 5;
-      points.push(Math.cos(a), Math.sin(a), z, 1);
-    }
-  }
-  band(trunk, 5, 1);
-  return { points: Float32Array.from(points), triangles: Uint16Array.from(triangles) };
+/** Where the eye is: the one point that the matrix sends to the middle of the screen at no distance. */
+export function eyePosition(m: ArrayLike<number>): [number, number, number] {
+  const row = (r: number) => [m[r]!, m[4 + r]!, m[8 + r]!, m[12 + r]!] as const;
+  const [a, b, c] = [row(0), row(1), row(3)];
+  const det = (i: number, j: number, k: number) =>
+    a[i]! * (b[j]! * c[k]! - b[k]! * c[j]!) - a[j]! * (b[i]! * c[k]! - b[k]! * c[i]!) + a[k]! * (b[i]! * c[j]! - b[j]! * c[i]!);
+  const d = det(0, 1, 2);
+  return [-det(3, 1, 2) / d, -det(0, 3, 2) / d, -det(0, 1, 3) / d];
 }
 
 interface GpuCell {
@@ -155,8 +171,9 @@ interface GpuCell {
 const PREPARE_MS = 5;
 
 /**
- * The same trees standing up, shown together with the 3D buildings. Positions, heights and crown
- * widths come from the data; the shapes are only a representation.
+ * The same trees standing up, shown together with the 3D buildings. Each is a drawing that faces the
+ * eye, chosen for the side and height it is seen from. Positions, heights and crown widths come from
+ * the data; the shapes are only a representation.
  */
 export class TreeSolidLayer implements CustomLayerInterface {
   readonly id = 'tarsier-green-trees-3d';
@@ -167,13 +184,34 @@ export class TreeSolidLayer implements CustomLayerInterface {
   private map: MapLibreMap | null = null;
   private program: WebGLProgram | null = null;
   private uniforms: Uniforms | null = null;
-  private points: WebGLBuffer | null = null;
-  private triangles: WebGLBuffer | null = null;
-  private triangleCount = 0;
+  private corners: WebGLBuffer | null = null;
+  private sheet = new TreeSheet(STANDING_SHEET.file, () => {
+    this.map?.triggerRepaint();
+    this.onDrawingsReady();
+  });
+  private paint = treePaint('light');
+  private sun: Sun = sunFrom(165, 55);
   private trees: TreeCanopies | null = null;
   private cells: GpuCell[] = [];
   private stale: GpuCell[] = [];
   private groundVersion = 0;
+
+  /** `onDrawingsReady`: the flat trees may now give way to the standing ones. */
+  constructor(private readonly onDrawingsReady: () => void = () => undefined) {}
+
+  get ready(): boolean {
+    return this.sheet.ready;
+  }
+
+  setTheme(theme: MapTheme): void {
+    this.paint = treePaint(theme);
+    this.map?.triggerRepaint();
+  }
+
+  setSun(sun: Sun): void {
+    this.sun = sun;
+    this.map?.triggerRepaint();
+  }
 
   setTrees(trees: TreeCanopies | null): void {
     if (trees === this.trees) return;
@@ -194,6 +232,7 @@ export class TreeSolidLayer implements CustomLayerInterface {
     this.map = map;
     for (const cell of this.cells) Object.assign(cell, { vao: null, buffer: null, groundBuffer: null, ground: null, groundRead: -1 });
     this.stale = [];
+    this.sheet.forget();
     map.on('terrain', this.groundChanged);
     map.on('moveend', this.groundChanged);
     map.on('sourcedata', this.terrainLoaded);
@@ -203,18 +242,9 @@ export class TreeSolidLayer implements CustomLayerInterface {
       this.uniforms = Object.fromEntries(
         UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)])
       ) as Uniforms;
-      const mesh = treeMesh();
-      const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
-      gl.bindVertexArray(null);
-      this.points = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh.points, gl.STATIC_DRAW);
-      this.triangles = gl.createBuffer();
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.triangles, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-      gl.bindVertexArray(vao);
-      this.triangleCount = mesh.triangles.length;
+      this.corners = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.corners);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     } catch (err) {
       this.program = null;
       console.warn('[Tarsier] 3D tree layer unavailable:', err);
@@ -227,11 +257,10 @@ export class TreeSolidLayer implements CustomLayerInterface {
     map.off('sourcedata', this.terrainLoaded);
     for (const cell of [...this.cells, ...this.stale]) this.free(gl, cell);
     this.stale = [];
-    gl.deleteBuffer(this.points);
-    gl.deleteBuffer(this.triangles);
+    gl.deleteBuffer(this.corners);
+    this.sheet.forget(gl);
     gl.deleteProgram(this.program);
-    this.points = null;
-    this.triangles = null;
+    this.corners = null;
     this.program = null;
     this.map = null;
   }
@@ -281,9 +310,9 @@ export class TreeSolidLayer implements CustomLayerInterface {
     cell.buffer = gl.createBuffer();
     cell.groundBuffer = gl.createBuffer();
     gl.bindVertexArray(cell.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.corners);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, cell.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, cell.data.packed!, gl.STATIC_DRAW);
     const stride = TREE_FLOATS * 4;
@@ -296,7 +325,6 @@ export class TreeSolidLayer implements CustomLayerInterface {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(3, 1);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
   }
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
@@ -305,7 +333,11 @@ export class TreeSolidLayer implements CustomLayerInterface {
     const zoom = map.getZoom();
     const rise = solidShare(zoom);
     if (rise <= 0) return;
+    this.sheet.want();
+    if (!this.sheet.ready) return;
     try {
+      gl.activeTexture(gl.TEXTURE0);
+      const prevTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
       const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
       const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
       const prevCull = gl.isEnabled(gl.CULL_FACE);
@@ -320,7 +352,12 @@ export class TreeSolidLayer implements CustomLayerInterface {
       gl.uniform1f(uniforms.u_min_px, minCrownPx(zoom));
       gl.uniform1f(uniforms.u_zoom, zoom);
       gl.uniform1f(uniforms.u_rise, rise);
-      gl.uniform1f(uniforms.u_opacity, TREE_OPACITY);
+      gl.uniform4f(uniforms.u_sun, this.sun.x, this.sun.y, this.sun.z, this.sun.day);
+      gl.uniform1i(uniforms.u_sheet, 0);
+      setPaint(gl, uniforms, this.paint);
+      gl.uniform1f(uniforms.u_cell_px, this.sheet.cellPx(STANDING_SHEET.columns));
+      const halfView = (map.getVerticalFieldOfView() * Math.PI) / 360;
+      gl.uniform1f(uniforms.u_view_px, gl.drawingBufferHeight / 2 / Math.tan(halfView));
 
       const b = map.getBounds();
       const mx = (lng: number) => (lng + 180) / 360;
@@ -356,22 +393,23 @@ export class TreeSolidLayer implements CustomLayerInterface {
         ready.push(cell);
       }
 
-      // Depth first, colour second: each pixel gets one see-through layer, however trees overlap
+      this.sheet.bind(gl);
+      // Solid parts settle the depth first; the colour pass then keeps soft edges and open gaps
       for (const colour of [false, true]) {
         gl.colorMask(colour, colour, colour, colour);
+        gl.depthMask(!colour);
+        gl.uniform1i(uniforms.u_solid_only, colour ? 0 : 1);
         for (const cell of ready) {
-          gl.uniformMatrix4fv(uniforms.u_matrix, false, cellMatrix(matrix, cell.data.west, cell.data.north));
+          const m = cellMatrix(matrix, cell.data.west, cell.data.north);
+          gl.uniformMatrix4fv(uniforms.u_matrix, false, m);
+          gl.uniform3fv(uniforms.u_eye, eyePosition(m));
           gl.bindVertexArray(cell.vao);
-          gl.drawElementsInstanced(
-            gl.TRIANGLES,
-            this.triangleCount,
-            gl.UNSIGNED_SHORT,
-            0,
-            cell.data.packed!.length / TREE_FLOATS
-          );
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cell.data.packed!.length / TREE_FLOATS);
         }
       }
 
+      gl.bindTexture(gl.TEXTURE_2D, prevTexture);
+      gl.depthMask(true);
       gl.colorMask(true, true, true, true);
       gl.bindVertexArray(prevVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -380,6 +418,7 @@ export class TreeSolidLayer implements CustomLayerInterface {
       if (waiting) map.triggerRepaint();
     } catch (err) {
       gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
       console.warn('[Tarsier] 3D tree layer render skipped:', err);
     }
   }
