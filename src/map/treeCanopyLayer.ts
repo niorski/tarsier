@@ -4,7 +4,7 @@ import type {
   CustomTerrainRenderInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
-import type { TreeCanopies } from './BasemapAdapter';
+import type { MapTheme, TreeCanopies } from './BasemapAdapter';
 import {
   MERCATOR_M,
   minCrownPx,
@@ -15,6 +15,9 @@ import {
   TREES_FULL_ZOOM,
   type PreparedCell,
 } from './treeCanopies';
+import {
+  FLAT_SHEET, OCTAGON, PAINT_GLSL, PAINT_UNIFORMS, REACH, setPaint, sunFrom, treePaint, TreeSheet, type Sun,
+} from './treeSheets';
 
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -26,13 +29,14 @@ uniform float u_metres_per_px;
 uniform float u_min_px;
 uniform float u_zoom;
 uniform float u_fade;
-uniform vec2 u_up;                    // cos and sin of the map's bearing
-out vec2 v_p;
-out float v_px;
+uniform vec3 u_sun;                   // towards the sun: east, south; and daylight 0..1
+uniform float u_reach;                // shadow length for each metre of height
+uniform bool u_shadow;
+out vec2 v_uv;
 out float v_tone;
 out float v_alpha;
-flat out float v_random;
-flat out float v_shape;
+out float v_light;
+out float v_fine;
 
 void main() {
   float shown = smoothstep(a_more.x - 0.5, a_more.x + 0.05, u_zoom);
@@ -43,70 +47,62 @@ void main() {
   }
   float real = a_tree.z / u_metres_per_px;
   float px = sqrt(real * real + u_min_px * u_min_px) * mix(0.55, 1.0, shown);
-  v_px = px;
+  float r = px * u_metres_per_px;
   v_tone = a_tree.w;
-  v_random = a_more.y;
-  v_shape = a_more.w;
-  float grow = 1.3 + 1.0 / px;
-  v_p = a_corner * grow;
-  // Keep the light at the top of the screen when the map is turned
-  vec2 turned = vec2(v_p.x * u_up.x - v_p.y * u_up.y, v_p.x * u_up.y + v_p.y * u_up.x);
-  gl_Position = u_matrix * vec4(a_tree.xy + turned * px * u_metres_per_px, 0.0, 1.0);
+  v_fine = smoothstep(6.0, 17.0, px);
+  if (u_shadow && v_fine < 0.15) {  // the shadow of a dab would only be dirt
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // Each tree is one of three drawings of its kind, turned its own way
+  float turn = a_more.y * 6.2832;
+  float variant = floor(fract(a_more.y * 97.0) * ${FLAT_SHEET.rows}.0);
+  vec2 cell = vec2(a_more.w, variant);
+  v_uv = (cell + 0.5 + a_corner * 0.5) / vec2(${FLAT_SHEET.columns}.0, ${FLAT_SHEET.rows}.0);
+  float c = cos(turn);
+  float n = sin(turn);
+  vec2 at = vec2(a_corner.x * c - a_corner.y * n, a_corner.x * n + a_corner.y * c) * ${REACH};
+  v_light = dot(at, u_sun.xy) * u_sun.z * 0.8;
+  if (u_shadow) {
+    // The crown's shade falls away from the sun and stretches as it sinks
+    float fall = min(a_more.z * u_reach, r * 1.8) * u_sun.z;
+    float along = dot(at, u_sun.xy);
+    at += u_sun.xy * along * 0.35 * fall / r;
+    at -= u_sun.xy * fall * 0.6 / r;
+    at *= mix(0.72, 1.0, u_sun.z);
+  }
+  gl_Position = u_matrix * vec4(a_tree.xy + at * r, 0.0, 1.0);
 }
 `;
 
 const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
-in vec2 v_p;
-in float v_px;
+in vec2 v_uv;
 in float v_tone;
 in float v_alpha;
+in float v_light;
+in float v_fine;
+uniform sampler2D u_sheet;
+uniform bool u_shadow;
 uniform float u_opacity;
-flat in float v_random;
-flat in float v_shape;
 out vec4 color;
-
-const vec3 DEEP = vec3(0.106, 0.357, 0.220);
-const vec3 MIDDLE = vec3(0.239, 0.561, 0.298);
-const vec3 FRESH = vec3(0.698, 0.855, 0.463);
-
+${PAINT_GLSL}
 void main() {
-  // Distance outside the crown's edge, in crown radii
-  float turn = v_random * 6.2832;
-  float c = cos(turn);
-  float n = sin(turn);
-  vec2 q = vec2(v_p.x * c - v_p.y * n, v_p.x * n + v_p.y * c);
-  float dist = length(q);
-  float a = atan(q.y, q.x);
-  float outside;
-  if (v_shape < 0.5) {                      // round, gently uneven
-    outside = dist - (1.0 + 0.06 * cos(3.0 * a) + 0.04 * cos(5.0 * a + turn));
-  } else if (v_shape < 1.5) {               // broad, with a scalloped rim
-    outside = dist - (1.0 + 0.13 * abs(cos(3.5 * a)) - 0.05);
-  } else if (v_shape < 2.5) {               // slender, seen as an oval
-    outside = (length(q / vec2(1.08, 0.72)) - 1.0) * 0.8;
-  } else if (v_shape < 3.5) {               // a clump of three
-    outside = min(min(length(q - vec2(-0.36, 0.2)) - 0.66, length(q - vec2(0.42, 0.26)) - 0.56),
-                  length(q - vec2(0.04, -0.42)) - 0.6);
-  } else {                                  // palm: seven fronds
-    outside = (dist - mix(0.42, 1.2, pow(abs(cos(3.5 * a)), 1.6))) * 0.6;
+  if (u_shadow) {
+    float a = texture(u_sheet, v_uv, 2.6).b * v_alpha * u_opacity * v_fine * v_fine;
+    color = vec4(vec3(0.13, 0.13, 0.17) * a, a);
+    return;
   }
-  float cover = smoothstep(0.9, -0.9, outside * v_px);
-  // One smooth ombre across the crown, fresher towards the light
-  float t = clamp(0.06 + 0.88 * v_tone + 0.17 * dot(v_p, vec2(-0.5, -0.86)), 0.0, 1.0);
-  vec3 green = t < 0.5 ? mix(DEEP, MIDDLE, t * 2.0) : mix(MIDDLE, FRESH, t * 2.0 - 1.0);
-  float alpha = cover * v_alpha * u_opacity;
-  color = vec4(green * alpha, alpha);
+  color = paint(texture(u_sheet, v_uv, mix(0.3, -0.4, v_fine)).rgb, v_tone, v_light, v_fine) * v_alpha * u_opacity;
 }
 `;
 
-const UNIFORMS = ['u_matrix', 'u_metres_per_px', 'u_min_px', 'u_zoom', 'u_fade', 'u_up', 'u_opacity'] as const;
+const UNIFORMS = [
+  'u_matrix', 'u_metres_per_px', 'u_min_px', 'u_zoom', 'u_fade', 'u_opacity', 'u_sun', 'u_reach', 'u_shadow', 'u_sheet',
+  ...PAINT_UNIFORMS,
+] as const;
 type Uniforms = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 
-/** See-through, so the heat colour still shows under the trees */
-export const TREE_OPACITY = 0.7;
-/** What is left of the flat crowns under the 3D trees: a soft shadow */
-const SHADOW_OPACITY = 0.28;
 /** 3D trees rise between these zooms, where the 3D buildings begin */
 export const SOLID_FROM_ZOOM = 14;
 export const SOLID_FULL_ZOOM = 14.5;
@@ -168,14 +164,33 @@ export class TreeCanopyLayer implements CustomLayerInterface {
   private cells: GpuCell[] = [];
   private stale: GpuCell[] = [];
 
+  private sheet = new TreeSheet(FLAT_SHEET.file, () => this.redraw());
+  private paint = treePaint('light');
+  private sun: Sun = sunFrom(165, 55);
   private underSolid = false;
 
-  /** While 3D trees stand on them, the flat crowns fade to a shadow. */
+  /** Also redraws the ground tiles that carry the trees when 3D terrain is on. */
+  private redraw(): void {
+    this.terrainTileRevision++;
+    this.map?.triggerRepaint();
+  }
+
+  setTheme(theme: MapTheme): void {
+    this.paint = treePaint(theme);
+    this.redraw();
+  }
+
+  setSun(sun: Sun): void {
+    if (Object.keys(sun).every((k) => sun[k as keyof Sun] === this.sun[k as keyof Sun])) return;
+    this.sun = sun;
+    this.redraw();
+  }
+
+  /** While 3D trees stand on them, only the shadows of the flat crowns are left. */
   setUnderSolid(on: boolean): void {
     if (on === this.underSolid) return;
     this.underSolid = on;
-    this.terrainTileRevision++;
-    this.map?.triggerRepaint();
+    this.redraw();
   }
 
   setTrees(trees: TreeCanopies | null): void {
@@ -183,8 +198,7 @@ export class TreeCanopyLayer implements CustomLayerInterface {
     this.trees = trees;
     this.stale.push(...this.cells);
     this.cells = trees ? preparedCells(trees).map((data) => ({ data, vao: null, buffer: null })) : [];
-    this.terrainTileRevision++;
-    this.map?.triggerRepaint();
+    this.redraw();
   }
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
@@ -195,6 +209,7 @@ export class TreeCanopyLayer implements CustomLayerInterface {
       cell.buffer = null;
     }
     this.stale = [];
+    this.sheet.forget();
     try {
       const program = linkProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER);
       this.program = program;
@@ -203,7 +218,7 @@ export class TreeCanopyLayer implements CustomLayerInterface {
       ) as Uniforms;
       this.corners = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.corners);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, OCTAGON, gl.STATIC_DRAW);
     } catch (err) {
       this.program = null;
       console.warn('[Tarsier] Tree layer unavailable:', err);
@@ -215,6 +230,7 @@ export class TreeCanopyLayer implements CustomLayerInterface {
     this.stale = [];
     gl.deleteBuffer(this.corners);
     gl.deleteProgram(this.program);
+    this.sheet.forget(gl);
     this.corners = null;
     this.program = null;
     this.map = null;
@@ -255,7 +271,10 @@ export class TreeCanopyLayer implements CustomLayerInterface {
     if (!map || !program || !uniforms || !trees) return;
     const zoom = map.getZoom();
     if (zoom <= TREES_FROM_ZOOM) return;
+    this.sheet.want();
+    if (!this.sheet.ready) return;
 
+    gl.activeTexture(gl.TEXTURE0);
     const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
     const prevCull = gl.isEnabled(gl.CULL_FACE);
@@ -275,13 +294,17 @@ export class TreeCanopyLayer implements CustomLayerInterface {
       uniforms.u_fade,
       Math.min(1, (zoom - TREES_FROM_ZOOM) / (TREES_FULL_ZOOM - TREES_FROM_ZOOM))
     );
+    const { sun } = this;
+    const flatLength = Math.hypot(sun.x, sun.y) || 1;
+    gl.uniform3f(uniforms.u_sun, sun.x / flatLength, sun.y / flatLength, sun.day);
+    gl.uniform1f(uniforms.u_reach, sun.reach);
+    gl.uniform1i(uniforms.u_sheet, 0);
+    setPaint(gl, uniforms, this.paint);
     const solid = this.underSolid ? solidShare(zoom) : 0;
-    gl.uniform1f(uniforms.u_opacity, TREE_OPACITY + (SHADOW_OPACITY - TREE_OPACITY) * solid);
-    const bearing = (map.getBearing() * Math.PI) / 180;
-    gl.uniform2f(uniforms.u_up, Math.cos(bearing), Math.sin(bearing));
 
     const started = performance.now();
     let waiting = false;
+    const ready: GpuCell[] = [];
     for (const cell of this.cells) {
       const { data } = cell;
       if (data.east < view.west || data.west > view.east || data.south < view.north || data.north > view.south) {
@@ -296,10 +319,23 @@ export class TreeCanopyLayer implements CustomLayerInterface {
       }
       if (data.packed.length === 0) continue;
       if (!cell.vao) this.upload(gl, cell);
-      gl.uniformMatrix4fv(uniforms.u_matrix, false, cellMatrix(matrix, data.west, data.north));
-      gl.bindVertexArray(cell.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.packed.length / TREE_FLOATS);
+      ready.push(cell);
     }
+    const prevTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    this.sheet.bind(gl);
+    // All shadows first, so that none falls on a neighbouring crown
+    for (const shadow of [true, false]) {
+      const opacity = shadow ? this.paint.shadow * (0.45 + 0.55 * sun.day) : 1 - solid;
+      if (opacity <= 0) continue;
+      gl.uniform1i(uniforms.u_shadow, shadow ? 1 : 0);
+      gl.uniform1f(uniforms.u_opacity, opacity);
+      for (const { data, vao } of ready) {
+        gl.uniformMatrix4fv(uniforms.u_matrix, false, cellMatrix(matrix, data.west, data.north));
+        gl.bindVertexArray(vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, OCTAGON.length / 2, data.packed!.length / TREE_FLOATS);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, prevTexture);
 
     gl.bindVertexArray(prevVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);

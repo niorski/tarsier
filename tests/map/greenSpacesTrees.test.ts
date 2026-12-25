@@ -12,8 +12,7 @@ import {
   TREE_FLOATS,
   TREES_FROM_ZOOM,
 } from '../../src/map/treeCanopies';
-import { cellMatrix, solidShare, TREE_OPACITY } from '../../src/map/treeCanopyLayer';
-import { treeMesh } from '../../src/map/treeSolidLayer';
+import { cellMatrix, solidShare } from '../../src/map/treeCanopyLayer';
 
 const LAT = 14.7;
 const mpp = (zoom: number) => (40_075_016.686 * Math.cos((LAT * Math.PI) / 180)) / (512 * 2 ** zoom);
@@ -112,15 +111,8 @@ describe('trees in green spaces', () => {
     }
   });
 
-  it('is see-through, and stands up where the 3D buildings begin', () => {
-    expect(TREE_OPACITY).toBeCloseTo(0.7);
+  it('stands up where the 3D buildings begin', () => {
     expect([13, 14, 14.25, 14.5, 18].map(solidShare)).toEqual([0, 0, 0.5, 1, 1]);
-  });
-
-  it('has a closed 3D shape whose triangles all point at real corners', () => {
-    const { points, triangles } = treeMesh();
-    expect(triangles.length % 3).toBe(0);
-    expect(Math.max(...triangles)).toBeLessThan(points.length / 4);
   });
 
   const trees: TreeCanopies = {

@@ -260,3 +260,38 @@ test('buildings are solid until made see-through, and then show the 3D trees beh
   // This style draws a small place icon on part of the spot
   await expect.poll(solid, { timeout: 20_000 }).toBeGreaterThan(0.8);
 });
+
+test.describe('the sheets of tree drawings', () => {
+  // The service worker would fetch them itself, out of sight of the test
+  test.use({ serviceWorkers: 'block' });
+
+  test('each loads only when needed, and a failed one leaves outlines and names', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    await mockOpenMeteo(page);
+    const asked: string[] = [];
+    await page.route('**/data/trees/*.webp', (route) => {
+      asked.push(route.request().url().split('/').pop()!);
+      return route.abort('failed');
+    });
+    await page.setViewportSize(VIEW);
+    await page.goto(`/#lat=${CENTER[1]}&lng=${CENTER[0]}&z=11`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+    await page.waitForTimeout(3000);
+    expect(asked).toEqual([]);
+
+    await page.goto('about:blank');
+    await page.goto(`/#lat=${CENTER[1]}&lng=${CENTER[0]}&z=${ZOOM}`, { waitUntil: 'domcontentloaded' });
+    await expectGreenSpace(page);
+    await expect.poll(() => asked, { timeout: 15_000 }).toEqual(['flat.webp']);
+    await page.waitForTimeout(3000); // time enough for trees to appear, if there were any
+    expect(greenShare(await patch(page, inside, 90, 90))).toBeLessThan(0.01);
+    await page.click('#hc-options-btn');
+    await page.click('#hc-3d-btn');
+    await expect.poll(() => asked, { timeout: 15_000 }).toEqual(['flat.webp', 'standing.webp']);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(1500);
+    expect(asked).toHaveLength(2);
+    expect(errors).toEqual([]);
+  });
+});

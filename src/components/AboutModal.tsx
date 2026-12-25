@@ -135,7 +135,8 @@ export const AboutModal: React.FC = () => {
             </p>
             <p className="m-0">
               Green spaces have a green outline and their name. Zoom in and you also see their trees,
-              as see-through green shapes. Only some of the trees are drawn, and the ground is never filled
+              drawn like a landscape architect&rsquo;s watercolour plan, with gaps between the leaves and a
+              shadow that follows the sun. Only some of the trees are drawn, and the ground is never filled
               in, because the colour underneath always means heat. The outlines come from Overture
               Maps, built from OpenStreetMap.
             </p>
@@ -143,7 +144,7 @@ export const AboutModal: React.FC = () => {
               With 3D buildings on, the trees stand up too. <strong>They are for representation only
               and do not reflect the actual existing vegetation.</strong> Where they stand, how tall
               and how wide they are follows a canopy height map from satellite pictures. The shapes,
-              such as palms or round crowns, are chosen for variety. Buildings hide the trees behind
+              such as palms or round crowns, are our own drawings, chosen for variety. Buildings hide the trees behind
               them. To see through, raise <strong>Building transparency</strong> in Options.
             </p>
           </Section>
