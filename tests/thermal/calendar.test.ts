@@ -7,6 +7,7 @@ import {
   FORECAST_MARGIN_C,
   localMidnightUtcMs,
 } from '../../src/thermal/calendar';
+import { formatMargin } from '../../src/utils/format';
 import { marginAt } from '../../src/utils/margin';
 
 const MANILA = 120.98;
@@ -17,7 +18,7 @@ const heat = (utcMs: number) => {
   const local = (utcMs - START) / HOUR + 8;
   return 30 + Math.floor(local / 24) + 5 * Math.cos(((local - 14) / 12) * Math.PI);
 };
-const timeline = Array.from({ length: 336 }, (_, h) => ({ utcMs: START + h * HOUR, heatIndexC: heat(START + h * HOUR) }));
+const timeline = Array.from({ length: 336 }, (_, h) => ({ utcMs: START + h * HOUR, feelsC: heat(START + h * HOUR) }));
 
 describe('planning calendar', () => {
   it('gives each local day its hottest and coolest hour', () => {
@@ -27,7 +28,7 @@ describe('planning calendar', () => {
       expect(d.dayOffset).toBe(i);
       expect(d.startUtcMs).toBe(START + (24 * i - 8) * HOUR);
       expect((d.hottest!.utcMs - d.startUtcMs) / HOUR).toBe(14);
-      expect(d.hottest!.heatIndexC).toBeCloseTo(35 + i);
+      expect(d.hottest!.feelsC).toBeCloseTo(35 + i);
       if (i > 0) expect((d.coolest!.utcMs - d.startUtcMs) / HOUR).toBe(2);
     });
   });
@@ -46,7 +47,7 @@ describe('planning calendar', () => {
   });
 
   it('shows no numbers for a day with a gap, and nothing without a forecast', () => {
-    const gap = timeline.map((h, i) => (i === 40 ? { ...h, heatIndexC: NaN } : h));
+    const gap = timeline.map((h, i) => (i === 40 ? { ...h, feelsC: NaN } : h));
     const days = calendarDays(gap, MANILA, START);
     expect(days.map((d) => d.hottest === null)).toEqual(days.map((d) => d.dayOffset === 2));
     expect(calendarDays([], MANILA, START).every((d) => d.hottest === null)).toBe(true);
@@ -65,6 +66,11 @@ describe('margin of error', () => {
   it('has one value per calendar day and never shrinks further ahead', () => {
     expect(FORECAST_MARGIN_C).toHaveLength(CALENDAR_DAYS);
     for (let i = 1; i < CALENDAR_DAYS; i++) expect(FORECAST_MARGIN_C[i]).toBeGreaterThanOrEqual(FORECAST_MARGIN_C[i - 1]!);
+  });
+
+  it('is printed in half degrees, never smaller than measured', () => {
+    expect([1.7, 2, 2.1, 2.5].map((c) => formatMargin(c, 'C'))).toEqual(['±2°C', '±2°C', '±2.5°C', '±2.5°C']);
+    expect(formatMargin(1.7, 'F')).toBe('±3.5°F');
   });
 
   it('trusts days less the further ahead they are', () => {

@@ -1,5 +1,4 @@
 import type {
-  HeatComparison,
   HeatIndexLevel,
   MetricId,
   MetricMetadata,
@@ -23,110 +22,103 @@ export const UTCI_STRESS_CATEGORIES: readonly UTCIStressCategory[] = [
     id: -5,
     minC: -Infinity,
     maxC: -40,
-    label: 'Extreme Cold Stress',
-    shortLabel: 'Extreme Cold',
+    label: 'Extreme cold stress',
+    shortLabel: 'Extreme cold',
     hex: '#2B1C5A',
     rgb: [43, 28, 90],
-    guidance: 'Dangerous frostbite & hypothermia risk within minutes; avoid prolonged exposure.',
+    guidance: 'Frostbite is possible within minutes. Stay indoors.',
   },
   {
     id: -4,
     minC: -40,
     maxC: -27,
-    label: 'Very Strong Cold Stress',
-    shortLabel: 'Very Strong Cold',
+    label: 'Very strong cold stress',
+    shortLabel: 'Very strong cold',
     hex: '#084594',
     rgb: [8, 69, 148],
-    guidance: 'Full insulated windproof layering required; limit exposed skin.',
+    guidance: 'Cover all skin and wear thick, windproof layers.',
   },
   {
     id: -3,
     minC: -27,
     maxC: -13,
-    label: 'Strong Cold Stress',
-    shortLabel: 'Strong Cold',
+    label: 'Strong cold stress',
+    shortLabel: 'Strong cold',
     hex: '#2171B5',
     rgb: [33, 113, 181],
-    guidance: 'Heavy cold-weather gear and wind protection needed.',
+    guidance: 'Wear thick winter clothes that keep out the wind.',
   },
   {
     id: -2,
     minC: -13,
     maxC: 0,
-    label: 'Moderate Cold Stress',
-    shortLabel: 'Moderate Cold',
+    label: 'Moderate cold stress',
+    shortLabel: 'Moderate cold',
     hex: '#4292C6',
     rgb: [66, 146, 198],
-    guidance: 'Winter coat, gloves, and warm layers advised.',
+    guidance: 'Wear a winter coat, gloves and warm layers.',
   },
   {
     id: -1,
     minC: 0,
     maxC: 9,
-    label: 'Slight Cold Stress',
-    shortLabel: 'Slight Cold',
+    label: 'Slight cold stress',
+    shortLabel: 'Slight cold',
     hex: '#9ECAE1',
     rgb: [158, 202, 225],
-    guidance: 'Crisp conditions; light jacket or brisk pace keeps comfort balanced.',
+    guidance: 'Cool. A light jacket helps.',
   },
   {
     id: 0,
     minC: 9,
     maxC: 26,
-    label: 'No Thermal Stress',
-    shortLabel: 'Comfortable',
+    label: 'No heat stress',
+    shortLabel: 'No stress',
     hex: '#A1D99B',
     rgb: [161, 217, 155],
-    guidance: 'Thermoneutral outdoor zone — ideal for walking, running, and commuting.',
+    guidance: 'Comfortable for most people.',
   },
   {
     id: 1,
     minC: 26,
     maxC: 32,
-    label: 'Moderate Heat Stress',
-    shortLabel: 'Moderate Heat',
+    label: 'Moderate heat stress',
+    shortLabel: 'Moderate',
     hex: '#FDBB84',
     rgb: [253, 187, 132],
-    guidance: 'Warm outdoors; bring water and favor shaded routes for vigorous exercise.',
+    guidance: 'Warm. Bring water, and slow down if you exercise.',
   },
   {
     id: 2,
     minC: 32,
     maxC: 38,
-    label: 'Strong Heat Stress',
-    shortLabel: 'Strong Heat',
+    label: 'Strong heat stress',
+    shortLabel: 'Strong',
     hex: '#EF6548',
     rgb: [239, 101, 72],
-    guidance: 'High heat load in sunlight; reschedule strenuous runs and seek shade.',
+    guidance: 'Hot. Drink water often, stay in the shade and take breaks if you are active.',
   },
   {
     id: 3,
     minC: 38,
     maxC: 46,
-    label: 'Very Strong Heat Stress',
-    shortLabel: 'Very Strong Heat',
+    label: 'Very strong heat stress',
+    shortLabel: 'Very strong',
     hex: '#B2182B',
     rgb: [178, 24, 43],
-    guidance: 'Severe physiological strain; stay hydrated and minimize direct sun exposure.',
+    guidance: 'Very hot. Drink plenty, cut down on activity and find somewhere cool.',
   },
   {
     id: 4,
     minC: 46,
     maxC: Infinity,
-    label: 'Extreme Heat Stress',
-    shortLabel: 'Extreme Heat',
+    label: 'Extreme heat stress',
+    shortLabel: 'Extreme',
     hex: '#67001F',
     rgb: [103, 0, 31],
-    guidance: 'Critical heat hazard; avoid outdoor exertion and move to cooled shelter.',
+    guidance: 'Dangerously hot. Heat stroke is possible. Stay somewhere cool.',
   },
 ] as const;
-
-/** Display label and colour for a UTCI value; a missing (NaN) value reads "No data", never a stress class. */
-export function describeUTCI(utciC: number): { label: string; shortLabel: string; hex: string } {
-  if (!Number.isFinite(utciC)) return { label: 'No data', shortLabel: 'No data', hex: '#9CA3AF' };
-  const cat = classifyUTCI(utciC);
-  return { label: cat.label, shortLabel: cat.shortLabel, hex: cat.hex };
-}
 
 export function classifyUTCI(utciC: number): UTCIStressCategory {
   for (const cat of UTCI_STRESS_CATEGORIES) {
@@ -146,14 +138,14 @@ export function classifyUTCI(utciC: number): UTCIStressCategory {
 export const METRIC_METADATA: Record<MetricId, MetricMetadata> = {
   utci: {
     id: 'utci',
-    name: 'UTCI (Feels-Like)',
+    name: 'Feels like (UTCI)',
     shortName: 'UTCI',
     group: 'comfort',
     unit: '°C',
     domain: [-40, 50],
     ticks: [-27, -13, 0, 9, 26, 32, 38, 46],
     description:
-      'Universal Thermal Climate Index combining air temperature, wind, humidity, and solar/thermal radiation.',
+      'How hot it feels from air temperature, humidity, wind and the heat of the sun and surroundings together (Universal Thermal Climate Index).',
   },
   mrt: {
     id: 'mrt',
@@ -187,7 +179,7 @@ export const METRIC_METADATA: Record<MetricId, MetricMetadata> = {
     domain: [-20, 56],
     ticks: [0, 15, 27, 33, 42, 52],
     description:
-      'How hot it feels in the shade from heat and humidity (NOAA Rothfusz), in PAGASA levels.',
+      'How hot it feels in the shade from heat and humidity alone, without wind (NOAA Rothfusz), in PAGASA levels.',
   },
   apparent_temp: {
     id: 'apparent_temp',
@@ -300,29 +292,6 @@ export const HEAT_INDEX_LEVELS: readonly HeatIndexLevel[] = [
   },
 ];
 
-/**
- * Everyday objects of roughly that temperature, one every few degrees. Edges sit at .5 like the
- * levels, and every level edge is also an edge here, so an object never spans two colours.
- * An aid to imagination, not a measurement.
- */
-export const HEAT_COMPARISONS: readonly HeatComparison[] = [
-  { minC: -Infinity, maxC: 23.5, object: 'a shaded tile floor' },
-  { minC: 23.5, maxC: 26.5, object: 'a cool swimming pool' },
-  { minC: 26.5, maxC: 29.5, object: 'a glass of water left out' },
-  { minC: 29.5, maxC: 32.5, object: 'a phone in your pocket' },
-  { minC: 32.5, maxC: 36.5, object: 'a warm cup of water' },
-  { minC: 36.5, maxC: 41.5, object: 'a hot shower' },
-  { minC: 41.5, maxC: 46.5, object: 'an overheating phone' },
-  { minC: 46.5, maxC: 51.5, object: 'a hot laptop on your lap' },
-  { minC: 51.5, maxC: Infinity, object: 'a fresh cup of coffee' },
-];
-
-/** The everyday object for a heat index value; null when there is no value. */
-export function comparisonFor(heatIndexC: number): string | null {
-  if (!Number.isFinite(heatIndexC)) return null;
-  return HEAT_COMPARISONS.find((c) => heatIndexC >= c.minC && heatIndexC < c.maxC)?.object ?? null;
-}
-
 /** PAGASA level for a heat index value; null when there is no value. */
 export function classifyHeatIndex(heatIndexC: number): HeatIndexLevel | null {
   if (!Number.isFinite(heatIndexC)) return null;
@@ -348,10 +317,10 @@ export function scalarMetadata(id: ScalarId): ScalarMetadata {
 
 export const METRIC_ORDER: readonly MetricId[] = [
   'utci',
+  'heat_index',
   'mrt',
   'uhi_delta',
   'wbgt',
-  'heat_index',
   'apparent_temp',
   'air_temp',
   'wet_bulb',

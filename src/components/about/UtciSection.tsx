@@ -92,7 +92,8 @@ export const UtciSection: React.FC<{ tempUnit: TemperatureUnit }> = ({ tempUnit 
         <strong>Tarsier estimates it</strong> from the forecast sunshine and cloud, how high the sun is, and simple assumptions about how warm the
         sky, the ground and nearby walls are. With the heat island effect on, buildings, pavement and
         greenery also nudge these inputs. The wind is the forecast wind above the city, not the
-        breeze on your own street.
+        breeze on your own street. In Metro Manila the first three are corrected to weather stations
+        (see <strong>{COPY.about.toc.sources.title}</strong> below).
       </p>
 
       <h4 className="m-0 pt-1 text-sm font-bold">Example: a hot Manila noon, sun or shade</h4>
@@ -124,11 +125,11 @@ export const UtciSection: React.FC<{ tempUnit: TemperatureUnit }> = ({ tempUnit 
       <p className={`m-0 text-xs ${MUTED}`}>
         &ldquo;Radiant heat&rdquo; is written as a temperature (experts call it mean radiant
         temperature). For the same weather the heat index, in the shade, is{' '}
-        {t(example.heatIndexC)} ({example.heatIndexLabel}). The two indexes are built differently and
+        {t(example.heatIndexC)} ({example.heatIndexLabel}, in PAGASA&rsquo;s words). The two indexes are built differently and
         have their own levels, so do not compare their numbers one to one.
       </p>
 
-      <h4 className="m-0 pt-1 text-sm font-bold">What a UTCI number means on the warm side</h4>
+      <h4 className="m-0 pt-1 text-sm font-bold">The full scale on the warm side</h4>
       <ul className="m-0 list-none space-y-1 p-0 text-xs">
         {HEAT_STRESS.map((c) => (
           <li key={c.id} className="flex items-center gap-2">

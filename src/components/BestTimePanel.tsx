@@ -4,8 +4,8 @@ import { useMapStore } from '../store/useMapStore';
 import { ACTIVITIES, rankActivityDay, type HourHeat } from '../thermal/activities';
 import { dayGuide, localMidnightUtcMs } from '../thermal/calendar';
 import { heatLevelColors } from '../thermal/colormaps';
-import { classifyHeatIndex } from '../thermal/constants';
-import { formatDay, formatHeatIndex, formatHour, formatMargin } from '../utils/format';
+import { isDangerousLevel, levelAt } from '../thermal/levels';
+import { formatDay, formatFeels, formatHour, formatMargin } from '../utils/format';
 import { hasMarginAt } from '../utils/margin';
 import { COPY } from './copy';
 
@@ -34,6 +34,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
   const tempUnit = useMapStore((s) => s.tempUnit);
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
+  const exposureMode = useMapStore((s) => s.exposureMode);
 
   const [showAll, setShowAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -51,21 +52,21 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
 
   const lng = place?.lngLat[0] ?? 0;
   const timeline = place?.timeline ?? [];
-  const hasForecast = timeline.some((h) => Number.isFinite(h.heatIndexC));
+  const hasForecast = timeline.some((h) => Number.isFinite(h.feelsC));
   const days = ([0, 1] as const).map((d) => rankActivityDay(timeline, lng, activity, d, now));
   const day = pickedDay ?? (days[0]!.status !== 'ready' && days[1]!.status === 'ready' ? 1 : 0);
   const ranking = day < 2 ? days[day]! : rankActivityDay(timeline, lng, activity, day, now);
   const guide = place && hasMarginAt(place.lngLat) ? dayGuide(day) : null;
   const shown = showAll ? ranking.hours : ranking.hours.slice(0, TOP_HOURS);
-  const coolestLevel = ranking.hours[0] ? classifyHeatIndex(ranking.hours[0].heatIndexC) : null;
-  const dangerous = coolestLevel?.id === 'danger' || coolestLevel?.id === 'extreme_danger';
+  const coolestLevel = ranking.hours[0] ? levelAt('utci', ranking.hours[0].feelsC) : null;
+  const dangerous = coolestLevel !== null && isDangerousLevel('utci', coolestLevel);
   const mapUtcMs = timestamps[hourIndex];
 
   const showOnMap = (hour: HourHeat) => {
     const index = Array.from(timestamps).indexOf(hour.utcMs);
     if (index < 0) return;
     setIsPlaying(false);
-    setActiveMetric('heat_index'); // the numbers listed here, whatever layer was on
+    setActiveMetric('utci'); // the numbers listed here, whatever layer was on
     setHourIndex(index);
   };
 
@@ -163,7 +164,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
                 className="m-0 mt-2 flex items-start gap-1.5 rounded-lg bg-rose-500/15 px-2 py-1.5 text-xs font-semibold text-rose-950 dark:text-rose-100"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {COPY.bestTime.stillDangerous(coolestLevel.label)}
+                {COPY.bestTime.stillDangerous(coolestLevel.label.toLowerCase())}
               </p>
             )}
             <h3 id="hc-best-time-list-title" className="m-0 mt-2 text-xs font-semibold text-[var(--hc-text-muted)]">
@@ -171,7 +172,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
             </h3>
             <ol id="hc-best-time-list" aria-labelledby="hc-best-time-list-title" className="m-0 mt-0.5 list-none p-0">
               {shown.map((h, i) => {
-                const level = classifyHeatIndex(h.heatIndexC)!;
+                const level = levelAt('utci', h.feelsC)!;
                 const hour = formatHour(h.utcMs, lng);
                 const onMap = h.utcMs === mapUtcMs;
                 return (
@@ -192,10 +193,10 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
                         aria-hidden="true"
                         className="h-4 w-4 shrink-0 rounded border border-black/25"
                         style={{
-                          background: `linear-gradient(to right, ${heatLevelColors(level, colorMode, colorblindSafe).join(', ')})`,
+                          background: `linear-gradient(to right, ${heatLevelColors('utci', level, colorMode, colorblindSafe).join(', ')})`,
                         }}
                       />
-                      <span className="font-mono-num w-12 shrink-0 font-bold">{formatHeatIndex(h.heatIndexC, tempUnit)}</span>
+                      <span className="font-mono-num w-12 shrink-0 font-bold">{formatFeels('utci', h.feelsC, tempUnit)}</span>
                       <span className="min-w-0 truncate text-xs">{level.label}</span>
                     </button>
                   </li>
@@ -208,7 +209,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
                   {ranking.hottest &&
                     COPY.bestTime.hottest(
                       formatHour(ranking.hottest.utcMs, lng),
-                      formatHeatIndex(ranking.hottest.heatIndexC, tempUnit)
+                      formatFeels('utci', ranking.hottest.feelsC, tempUnit)
                     )}
                 </p>
                 <button
@@ -231,7 +232,7 @@ const Panel: React.FC<{ activityId: string }> = ({ activityId }) => {
             {guide.trust === 'forecast' ? '' : ` ${COPY.calendar.trust[guide.trust]}`}
           </p>
         )}
-        <p className="m-0 mt-1 text-xs leading-snug text-[var(--hc-text-muted)]">{COPY.bestTime.note}</p>
+        <p className="m-0 mt-1 text-xs leading-snug text-[var(--hc-text-muted)]">{COPY.bestTime.note(exposureMode)}</p>
       </div>
     </aside>
   );

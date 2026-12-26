@@ -29,22 +29,30 @@ export const SourcesSection: React.FC = () => (
       </Item>
       <Item title="Correction for Metro Manila">
         <p className="m-0" id="hc-about-correction">
-          The forecast reads cooler than the two Metro Manila weather stations we compared it with. So
-          we add about 1.3°C (2.4°F) to its air temperature by day and a little less at night, and some
-          humidity. That raises the heat index by about 3°C (5°F) on a hot afternoon. In 18 months of
-          past days that were not used to work this out, it brought the forecast closer to both
-          stations. It is one amount for the whole metro, so places are still off. At the day&rsquo;s hottest hour it
-          averages about 1°C (2°F) too cool at the airport and about 1°C (2°F) too warm in Quezon City.
+          The forecast does not match what Metro Manila&rsquo;s weather stations measure. It reads too
+          cool and dry, most of all at the airport, and at night its wind can be twice what Science
+          Garden measures. So we correct air
+          temperature, humidity and wind together, separately for each three hours of the day and each
+          month, at the airport and at Science Garden. Places in between get a blend. On past days that
+          were not used to work this out, it brought UTCI closer to both stations, day and night, in the
+          sun and in the shade.
+        </p>
+        <p className="m-0">
+          The airport part can follow the latest two weeks of readings. The latest airport
+          reading is in the key, under &ldquo;More&rdquo;. If it cannot be fetched, last year&rsquo;s
+          amounts are used. Science Garden has no public live reading, so its part is always from past years.
         </p>
       </Item>
-      <Item title="Margin of error">
+      <Item title="Station readings and margin of error">
         <p className="m-0">
-          Our own comparison of past forecasts, corrected as above (<Ext href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF
-          open data</Ext>, CC BY 4.0) with station readings (
-          <Ext href="https://www.ncei.noaa.gov/products/land-based-station/integrated-surface-database">
-            NOAA Integrated Surface Database
+          Our own comparison of past forecasts (ECMWF through Open-Meteo, CC BY 4.0) with station
+          readings (
+          <Ext href="https://www.ncei.noaa.gov/products/global-historical-climatology-network-hourly">
+            NOAA hourly station archive
           </Ext>
-          ). The method and full table are{' '}
+          ). &ldquo;Usual&rdquo; comes from the same stations, 2016 to 2025. The latest airport readings come
+          from the <Ext href="https://aviationweather.gov/">US Aviation Weather Center</Ext>. The method and
+          full table are{' '}
           <Ext href="https://github.com/niorski/tarsier/blob/main/docs/08-forecast-margin.md">published with the code</Ext>.
         </p>
       </Item>
@@ -113,7 +121,7 @@ export const SourcesSection: React.FC = () => (
     <h4 className="m-0 pt-1 text-sm font-bold">Methods</h4>
     <ul className="m-0 list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
       <li>
-        Heat levels: <Ext href="https://www.pagasa.dost.gov.ph/weather/heat-index">PAGASA heat index</Ext>. For official readings, see <Ext href="https://iheatmap.pagasa.dost.gov.ph/">PAGASA’s iHeatMAP</Ext>
+        Heat index levels: <Ext href="https://www.pagasa.dost.gov.ph/weather/heat-index">PAGASA heat index</Ext>. For official readings, see <Ext href="https://iheatmap.pagasa.dost.gov.ph/">PAGASA’s iHeatMAP</Ext>
       </li>
       <li>
         Heat index formula (Rothfusz):{' '}

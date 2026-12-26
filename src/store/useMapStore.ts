@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import type { SurfaceHeatInfo } from '../data/metroManila';
 import type { GreenSpaceCollection, TreeCanopies, MapTheme } from '../map/BasemapAdapter';
 import type { HourHeat } from '../thermal/activities';
+import type { AirportReading } from '../data/stationReport';
 import type { FinePointSummary } from '../thermal/fineTypes';
+import type { VersusUsual } from '../thermal/usual';
 import type {
   ColorRenderMode,
   ExposureMode,
@@ -23,9 +25,11 @@ export interface HoverReadout {
   point: [number, number];
   /** Value of the active metric, or surface heat in the 'surface_heat' view */
   value: number;
-  utciC: number;
-  uhiDeltaC: number;
-  missProbabilityPct: number;
+  /** UTCI there in the shade and in direct sun, whichever the map shows; NaN in the 'surface_heat' view */
+  shadeC: number;
+  sunC: number;
+  /** How the hour compares with the season; null outside Metro Manila or too many days ahead */
+  versusUsual: VersusUsual | null;
 }
 
 export interface InspectedLocationData {
@@ -41,6 +45,8 @@ export interface InspectedLocationData {
   cityName: string | null;
   /** Why this spot is hotter or cooler than the metro at the selected hour; null outside Metro Manila */
   fine: FinePointSummary | null;
+  /** How the selected hour compares with the season; null outside Metro Manila or too many days ahead */
+  versusUsual: VersusUsual | null;
   /** Share of Metro Manila's land with cooler ground (0..100 %), from satellite; null when there is none */
   surfaceHeatRank: number | null;
 }
@@ -51,7 +57,7 @@ export interface SavedCompareLocation {
   name: string;
   lngLat: [number, number];
   elevationM: number;
-  /** Heat index over the forecast range */
+  /** UTCI over the forecast range */
   hottestC: number;
   coolestC: number;
   nightMeanC: number;
@@ -76,7 +82,14 @@ interface InitialUrlParams {
   uhiEnabled: boolean;
   theme: MapTheme;
   mapView: MapView;
+  exposureMode: ExposureMode;
 }
+
+/**
+ * Heat index has a name of its own in links. Links from when it was the main layer all say
+ * "layer=heat_index", chosen or not, and now open the main layer.
+ */
+export const HEAT_INDEX_LINK_NAME = 'pagasa';
 
 function parseInitialHash(): Partial<InitialUrlParams> {
   if (typeof window === 'undefined') return {};
@@ -99,13 +112,13 @@ function parseInitialHash(): Partial<InitialUrlParams> {
     'mrt',
     'uhi_delta',
     'air_temp',
-    'heat_index',
     'apparent_temp',
     'wet_bulb',
     'wbgt',
     'dew_point',
   ];
   if (layer && validMetrics.includes(layer)) out.metric = layer;
+  if (sp.get('layer') === HEAT_INDEX_LINK_NAME) out.metric = 'heat_index';
 
   const t = Date.parse(`${sp.get('t') ?? ''}:00:00Z`);
   if (Number.isFinite(t)) out.linkedUtcMs = t;
@@ -116,6 +129,7 @@ function parseInitialHash(): Partial<InitialUrlParams> {
   }
 
   if (sp.get('view') === 'surface') out.mapView = 'surface_heat';
+  if (sp.get('sun') === '1') out.exposureMode = 'sun';
   if (sp.get('3d') === '1') out.is3D = true;
   if (sp.get('uhi') === '0') out.uhiEnabled = false;
 
@@ -197,6 +211,8 @@ export interface MapStoreState {
   /** When the forecast on screen was fetched (epoch ms), if known */
   weatherFetchedAtMs: number | null;
   lastUpdatedLabel: string;
+  /** Newest reading of the airport's weather station, for the key; null when there is none */
+  airportReading: AirportReading | null;
   toast: ToastNotice | null;
 
   // Inspection, comparison & about modal
@@ -207,7 +223,7 @@ export interface MapStoreState {
   calendarOpen: boolean;
   /** Day picked in the calendar or the best-time list (0 = today); null until one is picked */
   planDay: number | null;
-  /** Hourly heat index the calendar and the list are worked out from; `timeline` is empty where there is no forecast */
+  /** Hourly UTCI the calendar and the list are worked out from; `timeline` is empty where there is no forecast */
   bestTimePlace: { pinned: boolean; name: string | null; lngLat: [number, number]; timeline: HourHeat[] } | null;
   /** What the map shows at its centre, for the line in the key */
   centerReadout: HoverReadout | null;
@@ -296,7 +312,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   showCityOutlines: true,
   fineStatus: 'outside',
   surfaceHeatInfo: null,
-  activeMetric: hashInit.metric ?? 'heat_index',
+  activeMetric: hashInit.metric ?? 'utci',
   colorMode: 'continuous',
   colorblindSafe: false,
   opacity: 0.8,
@@ -304,7 +320,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   showUncertaintyHatch: true,
   showNaturalFeatures: true,
   uhiEnabled: hashInit.uhiEnabled ?? true,
-  exposureMode: 'sun',
+  exposureMode: hashInit.exposureMode ?? 'shade',
 
   tempUnit: 'C',
   windUnit: 'ms',
@@ -328,6 +344,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   weatherDataStatus: 'live',
   weatherFetchedAtMs: null,
   lastUpdatedLabel: '',
+  airportReading: null,
   toast: null,
 
   hoverReadout: null,
@@ -438,9 +455,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
     const usedSlots = new Set(compareLocations.map((c) => c.slotLabel));
     const freeSlot = slots.find((sl) => !usedSlots.has(sl));
 
-    const byHour = inspected.timeline.filter((p) => Number.isFinite(p.heatIndexC));
-    const values = byHour.map((p) => p.heatIndexC);
-    const nights = byHour.filter((p) => p.ghiWm2 < 15).map((p) => p.heatIndexC);
+    const byHour = inspected.timeline.filter((p) => Number.isFinite(p.utciC));
+    const values = byHour.map((p) => p.utciC);
+    const nights = byHour.filter((p) => p.ghiWm2 < 15).map((p) => p.utciC);
     const name = inspected.cityName ? `${inspected.cityName} (${inspected.name})` : inspected.name;
 
     const nextList = [...compareLocations];

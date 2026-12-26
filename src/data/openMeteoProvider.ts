@@ -1,5 +1,12 @@
-import { correctionShare, correctToStations } from '../thermal/stationCorrection';
+import {
+  correctedMetroWeather,
+  correctionShare,
+  correctToStations,
+  stationFit,
+  type CorrectedPlace,
+} from '../thermal/stationCorrection';
 import { METRO_MANILA_BOUNDS } from './metroManila';
+import { loadStationReport } from './stationReport';
 import type { EnsembleSpreadSample, ProjectionHorizon } from '../thermal/types';
 import type {
   EnsembleSpreadGridPayload,
@@ -203,6 +210,15 @@ function extractEnsembleSpreadHourly(
   return out;
 }
 
+/** The grid's points with their share of the station correction; null when none is near Metro Manila. */
+function correctedPlaces(grid: SnappedGridSpec): CorrectedPlace[] | null {
+  const places = Array.from(grid.lngs, (lng, i) => {
+    const lat = grid.lats[i]!;
+    return { lng, lat, share: correctionShare(lng, lat, METRO_MANILA_BOUNDS, grid.snapStepDeg) };
+  });
+  return places.some((p) => p.share > 0) ? places : null;
+}
+
 export class OpenMeteoProvider implements WeatherProvider {
   readonly id = 'open-meteo';
   private forecastCache = new TwoTierCache<RawWeatherGridPayload>();
@@ -218,14 +234,19 @@ export class OpenMeteoProvider implements WeatherProvider {
   private corrected = new WeakMap<RawWeatherGridPayload, RawWeatherGridPayload>();
 
   /** Saved forecasts stay as Open-Meteo sent them; the correction is made on the way out, once. */
-  private correct(raw: RawWeatherGridPayload, grid: SnappedGridSpec): RawWeatherGridPayload {
-    const shares = Array.from(grid.lngs, (lng, i) =>
-      correctionShare(lng, grid.lats[i]!, METRO_MANILA_BOUNDS, grid.snapStepDeg)
-    );
-    if (!shares.some((s) => s > 0)) return raw;
+  private async correct(raw: RawWeatherGridPayload, grid: SnappedGridSpec): Promise<RawWeatherGridPayload> {
+    const places = correctedPlaces(grid);
+    if (!places) return raw;
+    const report = await loadStationReport();
     let done = this.corrected.get(raw);
     if (!done) {
-      done = { ...raw, ...correctToStations(raw.taC, raw.rhPct, raw.timestampsUtcMs, shares) };
+      const fit = stationFit(report?.airport ?? null, raw.timestampsUtcMs[0]!);
+      const metro = correctedMetroWeather(raw, METRO_MANILA_BOUNDS, fit);
+      done = {
+        ...raw,
+        ...correctToStations(raw, raw.timestampsUtcMs, places, fit),
+        ...(metro && { metro }),
+      };
       this.corrected.set(raw, done);
     }
     return done;
@@ -236,6 +257,8 @@ export class OpenMeteoProvider implements WeatherProvider {
     horizon: ProjectionHorizon,
     signal?: AbortSignal
   ): Promise<WeatherGridResult> {
+    // Asked for alongside the forecast, so that it is there when the correction needs it
+    if (correctedPlaces(grid)) void loadStationReport();
     const days = forecastDaysForHorizon(horizon);
     const lastGoodKey = `${this.id}:lastgood-v1:${days}d:${grid.key}`;
     try {
@@ -247,12 +270,16 @@ export class OpenMeteoProvider implements WeatherProvider {
           days * 24 * 60 * 60 * 1000
         );
       }
-      return { ...res, payload: this.correct(res.payload, grid) };
+      return { ...res, payload: await this.correct(res.payload, grid) };
     } catch (err) {
       if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err;
       const lastGood = await this.lastGoodCache.get(lastGoodKey);
       if (lastGood) {
-        return { payload: this.correct(lastGood.payload, grid), fromCache: true, staleFetchedAtMs: lastGood.fetchedAtMs };
+        return {
+          payload: await this.correct(lastGood.payload, grid),
+          fromCache: true,
+          staleFetchedAtMs: lastGood.fetchedAtMs,
+        };
       }
       throw err;
     }
@@ -560,14 +587,15 @@ export class OpenMeteoProvider implements WeatherProvider {
       }
     }
 
+    const share = correctionShare(lng, lat, METRO_MANILA_BOUNDS);
+    const fit = stationFit(share > 0 ? ((await loadStationReport())?.airport ?? null) : null, timestampsUtcMs[0]!);
     return {
       lat: item.latitude,
       lng: item.longitude,
       elevationM: item.elevation ?? 0,
       timestampsUtcMs,
       hourlyIsoUtc,
-      ...correctToStations(taC, rhPct, timestampsUtcMs, [correctionShare(lng, lat, METRO_MANILA_BOUNDS)]),
-      v10Ms,
+      ...correctToStations({ taC, rhPct, v10Ms }, timestampsUtcMs, [{ lng, lat, share }], fit),
       ghiWm2,
       dniWm2,
       dhiWm2,

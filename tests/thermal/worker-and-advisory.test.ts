@@ -59,6 +59,12 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
     expect(res.missProbabilityPct[0]!).toBeGreaterThanOrEqual(5);
     expect(res.metrics.utci[0]!).toBeGreaterThan(30);
     expect(res.metrics.mrt[0]!).toBeGreaterThan(res.metrics.air_temp[0]!);
+
+    // The other exposure comes along, and equals the map after switching to it
+    const shade = runThermalGridComputation({ ...req, options: { ...req.options, exposureMode: 'shade' } });
+    expect(res.otherUtciC).toEqual(shade.metrics.utci);
+    expect(shade.otherUtciC).toEqual(res.metrics.utci);
+    expect(res.otherUtciC[0]!).toBeLessThan(res.metrics.utci[0]!);
   });
 
   it('marks cells with missing wind as no data and flags UTCI outside its valid domain', () => {
@@ -125,7 +131,7 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
     });
 
     const timeline = Array.from({ length: 24 }, (_, h) => {
-      const utciC = h >= 10 && h <= 15 ? 39 : 24;
+      const utciC = h === 6 ? 40 : h >= 10 && h <= 15 ? 39 : 24;
       return {
         utcMs: Date.UTC(2026, 5, 21, h, 0, 0),
         isoUtc: '',
@@ -142,7 +148,8 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
         utciSunC: utciC,
         utciShadeC: utciC - 6,
         shadedByBuildingM: null,
-        heatIndexC: h === 6 ? 41 : 33,
+        // Hottest by heat index at another hour than by UTCI: the advice goes by UTCI
+        heatIndexC: h === 3 ? 41 : 33,
         apparentTempC: 30,
         wetBulbC: 24,
         wbgtC: 28,
@@ -170,7 +177,7 @@ describe('Thermal Worker Batch Computation & Going-Out Advisor', () => {
     const advice = computeGoingOutAdvice(timeline, 12, 121.0);
     expect(advice.runRating).toBe('Avoid');
     expect(advice.sunVsShadeDeltaC).toBe(6.0);
-    expect(advice.bestHeatIndexC).toBe(33);
+    expect(advice.bestUtciC).toBe(24);
     // Never recommends the middle of the night
     const manilaHour = new Date(advice.bestUtcMs! + 8 * 3_600_000).getUTCHours();
     expect(manilaHour).toBeGreaterThanOrEqual(5);

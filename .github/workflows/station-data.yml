@@ -1,0 +1,33 @@
+# Keeps the app's correction in step with the airport's weather reports (see docs/08-forecast-margin.md).
+# Writes one small file to the station-data branch, which holds nothing else and always has one commit.
+name: Station data
+
+on:
+  schedule:
+    # Airport reports come out on the hour and reach the feed about 6 minutes later
+    - cron: '12 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: station-data
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out the airport's correction
+        run: node scripts/station-job/refresh.mjs "$RUNNER_TEMP/out"
+      - name: Publish it on the station-data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --orphan station-data
+          cp "$RUNNER_TEMP/out/airport.json" .
+          git add airport.json
+          git commit -m 'Latest airport readings'
+          git push --force origin HEAD:refs/heads/station-data

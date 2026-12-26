@@ -1,7 +1,7 @@
 import React from 'react';
 import { GitCompare, Trash2, X } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
-import { formatHeatIndex } from '../utils/format';
+import { formatFeels } from '../utils/format';
 import { COPY } from './copy';
 
 export const CompareDrawer: React.FC = () => {
@@ -88,7 +88,7 @@ export const CompareDrawer: React.FC = () => {
                     </td>
                     {[loc.hottestC, loc.coolestC, loc.nightMeanC].map((c, i) => (
                       <td key={i} className="font-mono-num py-2.5 pr-2">
-                        {formatHeatIndex(c, tempUnit)}
+                        {formatFeels('utci', c, tempUnit)}
                       </td>
                     ))}
                     <td className="py-2.5">

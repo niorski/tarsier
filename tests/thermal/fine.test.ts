@@ -3,7 +3,7 @@ import {
   createFineSolver,
   explainFinePoint,
   explainFinePointDetailed,
-  heatIndexByHour,
+  utciByHour,
   fineMorphologyAt,
   fineSvf,
   sampleFine,
@@ -13,7 +13,7 @@ import {
 import { LAND_FRACTION_SCALE, type FineLandGrid } from '../../src/thermal/fineTypes';
 import { latToMercatorY, mercatorYToLat, interpolateBilinearMercator } from '../../src/thermal/interpolate';
 import { getSolarPosition } from '../../src/thermal/solar';
-import type { MetricId, UrbanMorphologyCell } from '../../src/thermal/types';
+import type { ExposureMode, MetricId, UrbanMorphologyCell } from '../../src/thermal/types';
 import { computeUrbanHeatIsland } from '../../src/thermal/uhi';
 import { createThermalMessageHandler, runThermalGridComputation } from '../../src/thermal/worker';
 import type { RawWeatherGridPayload, ThermalWorkerResponse } from '../../src/thermal/workerTypes';
@@ -107,9 +107,11 @@ function uniformWeather(utcMs: number, day: boolean): RawWeatherGridPayload {
   );
 }
 
-function frameOf(land: FineLandGrid, weather: RawWeatherGridPayload, metric: MetricId, uhi = true, hour = 0) {
+function frameOf(
+  land: FineLandGrid, weather: RawWeatherGridPayload, metric: MetricId, uhi = true, hour = 0, exposure: ExposureMode = 'sun'
+) {
   return createFineSolver(land).computeFrame({
-    jobId: 1, weather, hourIndex: hour, metric, uhiEnabled: uhi, exposureMode: 'sun',
+    jobId: 1, weather, hourIndex: hour, metric, uhiEnabled: uhi, exposureMode: exposure,
   });
 }
 
@@ -652,24 +654,32 @@ describe('speed (generous guard; targets are 60 ms heat_index, 250 ms utci)', ()
   });
 });
 
-describe('heat index by hour at one point', () => {
+describe('UTCI by hour at one point', () => {
   const land = makeLand(12, 10, (i, j) => ({ ...((i + j) % 3 === 0 ? DENSE : i % 2 ? GREEN : MIDDLE) }));
   const weather = makeWeather(3, 3, [120.8, 14.3, 121.3, 14.9], [DAY_UTC, NIGHT_UTC], (x, y, h) => ({
     ta: (h ? 28 : 33) + x * 0.4, rh: 60 + y * 3, v: 1.5, ghi: h ? 0 : 700, cloud: 20,
   }));
 
-  it('equals the colour of the map at that point, for every hour and heat island setting', () => {
+  it('equals the colour of the map at that point, for every hour, exposure and heat island setting', () => {
     for (const uhi of [true, false]) {
-      const frames = [0, 1].map((h) => frameOf(land, weather, 'heat_index', uhi, h));
+      const frames = (['shade', 'sun'] as const).map((e) => [0, 1].map((h) => frameOf(land, weather, 'utci', uhi, h, e)));
       for (const [i, j] of [[0, 0], [3, 4], [7, 2], [11, 9]] as const) {
-        const [lng, lat] = centreLngLat(land, i, j);
-        const hours = heatIndexByHour(land, weather, lng, lat, uhi)!;
-        for (const h of [0, 1]) expect(hours[h]).toBeCloseTo(sampleFine(frames[h]!, frames[h]!.values, lng, lat)!, 1);
+        // Between cells too, where the map blends their colours
+        const [lng, lat] = centreLngLat(land, i + (i < 11 ? 0.4 : 0), j + (j < 9 ? 0.3 : 0));
+        const hours = utciByHour(land, weather, lng, lat, uhi)!;
+        for (const h of [0, 1]) {
+          const [shade, sun] = frames.map((f) => sampleFine(f[h]!, f[h]!.values, lng, lat)!);
+          expect(hours[h]!.shadeC).toBeCloseTo(shade!, 1.5);
+          expect(hours[h]!.sunC).toBeCloseTo(sun!, 1.5);
+          expect(utciByHour(land, weather, lng, lat, uhi, h)).toEqual([hours[h]]);
+        }
+        expect(hours[0]!.sunC - hours[0]!.shadeC).toBeGreaterThan(1);
+        expect(hours[1]!.sunC).toBe(hours[1]!.shadeC); // 9 PM
       }
     }
   });
 
   it('is null outside the land grid', () => {
-    expect(heatIndexByHour(land, weather, 125, 10, true)).toBeNull();
+    expect(utciByHour(land, weather, 125, 10, true)).toBeNull();
   });
 });

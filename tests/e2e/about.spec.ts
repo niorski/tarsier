@@ -24,12 +24,13 @@ test('opens from the header button, closes with Escape and returns focus', async
   await expect(page.locator('#hc-about-header-btn')).toBeFocused();
 });
 
-test('says the main map shows the heat index, explains UTCI, and links safely', async ({ page }) => {
+test('says the main map shows UTCI in the shade, explains it, and links safely', async ({ page }) => {
   await open(page, 1280, 800);
   await page.click('#hc-about-header-btn');
   await expect(modal(page)).toContainText('The main map colours');
-  await expect(modal(page)).toContainText('an overheating phone');
-  await expect(modal(page)).toContainText('The main colours show the heat index');
+  await expect(modal(page)).toContainText('The main colours show UTCI');
+  await expect(page.locator('#hc-about-levels li')).toHaveCount(5);
+  await expect(modal(page)).toContainText('cooler or warmer than usual');
   await expect(modal(page).getByRole('heading', { name: 'How UTCI is worked out' })).toBeVisible();
   await expect(page.locator('#hc-utci-example-sun')).toHaveText('41°C');
   await expect(page.locator('#hc-utci-example-shade')).toHaveText('36°C');

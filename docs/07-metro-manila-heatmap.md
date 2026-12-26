@@ -80,7 +80,9 @@ overlay, fine overlay, natural features and roads as today, city outlines, label
 (`useThermalController.ts`) loads data, calls the solver, and pushes frames to the map.
 
 ## Wording rules
-- The default colour is heat index in PAGASA levels (`HEAT_INDEX_LEVELS`), shaded inside each level.
+- The default colour is UTCI in the shade, in its heat stress classes (`UTCI_STRESS_CATEGORIES`), shaded inside each
+  class. Heat index in PAGASA levels (`HEAT_INDEX_LEVELS`) is one of the options.
+- Always say whether a UTCI number is for the shade or for direct sun, except when the two are equal.
 - Neighbourhood detail is an **estimate from buildings, greenery and water**, not a measurement.
 - Surface heat is a rank ("hotter than 85% of Metro Manila"). Never show it in °C or °F.
 - Surface heat always says "Ground and roof temperature, not what you feel".

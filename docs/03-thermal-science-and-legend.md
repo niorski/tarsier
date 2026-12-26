@@ -68,7 +68,7 @@ Model a standing human cylinder/ellipsoid (`ε_p = 0.97`, shortwave absorptivity
 
 - **v1 Open-Sky Defaults:** `f_sun = 1.0`, `svf = 1.0` (represents a person standing outdoors exposed to the sky).
 - **v2 Street-Level 3D Extension:** Inject per-pixel `f_sun ∈ [0, 1]` and `svf ∈ [0, 1]` from the 3D building shadow/SVF shader into this exact equation—zero math duplication.
-- **Disclose in UI:** Label v1 UTCI/MRT clearly as *"Open-sky outdoor exposure (sunlit)"* and allow a quick *"Toggle Shade Preview (`f_sun = 0`)"* button in the Inspector Card so users can immediately see the sun-vs-shade delta!
+- **Disclose in UI:** The map shows UTCI in the shade (`f_sun = 0`) unless the user switches to direct sun. The key and the place card always say which one it is, and the card gives both numbers.
 
 ---
 
@@ -109,7 +109,7 @@ Never extrapolate the polynomial outside its fitted domain—it diverges violent
 
 | Metric ID | Layer Name | Formula / Source | Valid Range & Notes |
 | :--- | :--- | :--- | :--- |
-| `utci` | **UTCI** | Bröde et al. (2012) polynomial | Primary layer; supports Continuous & 10-Band modes |
+| `utci` | **Feels like (UTCI)** | Bröde et al. (2012) polynomial | Primary layer, in the shade by default; the app words the classes as in `UTCI_STRESS_CATEGORIES` ("Strong heat stress", "No heat stress") |
 | `mrt` | **Solar MRT** | Outdoor SolarCal / radiant balance (`src/thermal/mrt.ts`) | `-30` to `+75 °C`; peaks strongly in midday sun |
 | `air_temp` | **Air Temp (2 m)** | Raw `temperature_2m` | Baseline meteorological dry-bulb |
 | `heat_index` | **Heat Index** | NOAA Rothfusz regression (with low/high RH adjustments) + Steadman blend when `HI < 26.7 °C` | Most meaningful for `Ta >= 26.7 °C, RH >= 40%`; below that equals Steadman feels-like |
@@ -142,7 +142,7 @@ Build a **1024-entry RGBA lookup table (LUT)** texture per metric + mode so the 
   1. Metric title + canonical unit (`UTCI (°C)` or `UTCI (°F)`).
   2. Colorbar (`>= 240 px` wide on desktop) with crisp tick marks matching meaningful physical thresholds (for UTCI: `-27, -13, 0, 9, 26, 32, 38, 46`).
   3. **Live Cursor Needle:** While hovering over the map, a small triangle indicator slides dynamically along the colorbar to show exactly where the hovered point sits on the scale!
-  4. **Expandable Stress Key (UTCI / WBGT):** One-click toggle to reveal the 10 UTCI stress category names & ranges.
+  4. **Levels:** UTCI and heat index show five named levels with their ranges; "More" explains each one.
   5. **Data Provenance Footer:** Timestamp + `"Regional Open-Sky Model • Open-Meteo"` (or `"Street-Level 3D Shaded"` in v2).
 
 ---

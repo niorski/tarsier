@@ -75,6 +75,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
     dew_point: new Float32Array(totalCount),
   };
 
+  const otherUtciC = new Float32Array(totalCount);
   const missProbabilityPct = new Float32Array(totalCount);
   const utciFlagged = new Uint8Array(totalCount);
   const sigmaC = new Float32Array(totalCount);
@@ -110,6 +111,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           (Object.keys(metrics) as MetricId[]).forEach((m) => {
             metrics[m][idx] = NaN;
           });
+          otherUtciC[idx] = NaN;
           missProbabilityPct[idx] = NaN;
           sigmaC[idx] = NaN;
           continue;
@@ -161,7 +163,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
         const groundHeatingCoeff =
           options.uhiEnabled && morph.hasVectorDetail ? uhi.groundHeatingCoeff : 0.015;
 
-        const tmrt = computeSolarMRT({
+        const radiation = {
           taC: taEffective,
           rhPct: rhEffective,
           ghiWm2: ghiRaw,
@@ -169,11 +171,13 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
           dhiWm2: dhiRaw,
           cloudCoverPct: cloudRaw,
           solarAltitudeDeg: solar.altitudeDeg,
-          fSun,
           svf: svfEffective,
           groundAlbedo,
           groundHeatingCoeff,
-        });
+        };
+        const tmrt = computeSolarMRT({ ...radiation, fSun });
+        const otherTmrt = computeSolarMRT({ ...radiation, fSun: 1 - fSun });
+        otherUtciC[idx] = computeUTCI(taEffective, otherTmrt, v10Raw, rhEffective).utciC;
 
         const utciRes = computeUTCI(taEffective, tmrt, v10Raw, rhEffective);
         const aux = computeAuxiliaryIndices(taEffective, rhEffective, tmrt, v10Raw);
@@ -220,6 +224,7 @@ export function runThermalGridComputation(req: ThermalComputeRequest) {
     timestampsUtcMs: weather.timestampsUtcMs,
     hourlyIsoUtc: weather.hourlyIsoUtc,
     metrics,
+    otherUtciC,
     missProbabilityPct,
     utciFlagged,
     sigmaC,
@@ -249,6 +254,7 @@ export function createThermalMessageHandler(post: WorkerPost): (data: unknown) =
         const result = runThermalGridComputation(req);
         const transferables: Transferable[] = [
           result.timestampsUtcMs.buffer,
+          result.otherUtciC.buffer,
           result.missProbabilityPct.buffer,
           result.utciFlagged.buffer,
           result.sigmaC.buffer,

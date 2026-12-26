@@ -26,6 +26,8 @@ export interface RawWeatherGridPayload {
   cloudCoverPct: Float32Array;
   /** Optional source attribution string describing the model blend */
   sourceCitation?: string;
+  /** The same forecast on closer points over Metro Manila, see correctedMetroWeather */
+  metro?: RawWeatherGridPayload;
 }
 
 export interface EnsembleSpreadGridPayload {
@@ -68,6 +70,8 @@ export interface ComputedThermalGrid {
   hourlyIsoUtc: string[];
   /** MetricId -> Float32Array(hoursCount * width * height) */
   metrics: Record<MetricId, Float32Array>;
+  /** UTCI for the exposure that is not selected (sun when the map shows shade, and the other way round) */
+  otherUtciC: Float32Array;
   /** Forecast error likelihood % (0..100), Float32Array(hoursCount * width * height) */
   missProbabilityPct: Float32Array;
   /**

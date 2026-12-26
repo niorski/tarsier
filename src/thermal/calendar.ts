@@ -4,11 +4,12 @@ import type { HourHeat } from './activities';
 export const CALENDAR_DAYS = 14;
 
 /**
- * How far past forecasts of the heat index in Metro Manila, corrected as in stationCorrection.ts, were
- * from what weather stations then measured: on 8 of 10 days, no further than this. One value per day ahead, today first.
+ * How far past forecasts of UTCI in Metro Manila, corrected as in stationCorrection.ts, were from UTCI
+ * worked out from what weather stations then measured: 8 times out of 10, no further than this. One
+ * value per day ahead, today first. For the shade; in the sun it is about 0.2 more on the first day.
  * Method, sources and full table: docs/08-forecast-margin.md. Rebuild: scripts/forecast-margin.
  */
-export const FORECAST_MARGIN_C: readonly number[] = [3.2, 3.5, 3.6, 3.6, 3.6, 3.7, 3.8, 4.1, 4.1, 4.2, 4.2, 4.2, 4.2, 4.2];
+export const FORECAST_MARGIN_C: readonly number[] = [1.7, 1.7, 1.8, 2, 2, 2, 2.1, 2.1, 2.1, 2.2, 2.4, 2.4, 2.4, 2.5];
 
 /** How much a day's forecast says beyond what is usual for the season, from the same comparison. */
 export type DayTrust = 'forecast' | 'rough' | 'season';
@@ -49,7 +50,7 @@ export interface CalendarDay {
 
 /** Hottest and coolest hour of each day the forecast reaches. Today counts only the hours that are not over yet. */
 export function calendarDays(timeline: readonly HourHeat[], lng: number, nowUtcMs: number): CalendarDay[] {
-  const byTime = new Map(timeline.map((h) => [h.utcMs, h.heatIndexC]));
+  const byTime = new Map(timeline.map((h) => [h.utcMs, h.feelsC]));
   const days = Array.from({ length: CALENDAR_DAYS }, (_, dayOffset) => {
     const startUtcMs = localMidnightUtcMs(lng, dayOffset, nowUtcMs);
     let hottest: HourHeat | null = null;
@@ -57,11 +58,11 @@ export function calendarDays(timeline: readonly HourHeat[], lng: number, nowUtcM
     for (let h = 0; h < 24; h++) {
       const utcMs = startUtcMs + h * HOUR_MS;
       if (utcMs + HOUR_MS <= nowUtcMs) continue;
-      const heatIndexC = byTime.get(utcMs) ?? NaN;
+      const feelsC = byTime.get(utcMs) ?? NaN;
       // A gap could hide the hottest hour, so a day with one shows no numbers
-      if (!Number.isFinite(heatIndexC)) return { dayOffset, startUtcMs, hottest: null, coolest: null };
-      if (!hottest || heatIndexC > hottest.heatIndexC) hottest = { utcMs, heatIndexC };
-      if (!coolest || heatIndexC < coolest.heatIndexC) coolest = { utcMs, heatIndexC };
+      if (!Number.isFinite(feelsC)) return { dayOffset, startUtcMs, hottest: null, coolest: null };
+      if (!hottest || feelsC > hottest.feelsC) hottest = { utcMs, feelsC };
+      if (!coolest || feelsC < coolest.feelsC) coolest = { utcMs, feelsC };
     }
     return { dayOffset, startUtcMs, hottest, coolest };
   });
