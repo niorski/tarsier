@@ -4,9 +4,9 @@ import { useMapStore } from '../store/useMapStore';
 import { ACTIVITIES } from '../thermal/activities';
 import { calendarDays, dayGuide, type CalendarDay } from '../thermal/calendar';
 import { heatLevelColors } from '../thermal/colormaps';
-import { classifyHeatIndex } from '../thermal/constants';
+import { levelAt } from '../thermal/levels';
 import { hasMarginAt } from '../utils/margin';
-import { formatDay, formatHeatIndex, formatHour, formatMargin } from '../utils/format';
+import { formatDay, formatFeels, formatHour, formatMargin } from '../utils/format';
 import { COPY } from './copy';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
@@ -56,14 +56,14 @@ const Panel: React.FC = () => {
     const index = day.hottest ? Array.from(timestamps).indexOf(day.hottest.utcMs) : -1;
     if (index < 0) return;
     setIsPlaying(false);
-    setActiveMetric('heat_index'); // the numbers listed here, whatever layer was on
+    setActiveMetric('utci'); // the numbers listed here, whatever layer was on
     setHourIndex(index);
   };
 
   const swatch = (day: CalendarDay) => {
-    const level = day.hottest && classifyHeatIndex(day.hottest.heatIndexC);
+    const level = day.hottest && levelAt('utci', day.hottest.feelsC);
     return level
-      ? `linear-gradient(to right, ${heatLevelColors(level, colorMode, colorblindSafe).join(', ')})`
+      ? `linear-gradient(to right, ${heatLevelColors('utci', level, colorMode, colorblindSafe).join(', ')})`
       : undefined;
   };
 
@@ -115,7 +115,7 @@ const Panel: React.FC = () => {
           {days.map((day) => {
             const g = measured ? dayGuide(day.dayOffset) : null;
             const { weekday, date, dateNumber } = formatDay(day.startUtcMs, lng);
-            const heat = day.hottest ? formatHeatIndex(day.hottest.heatIndexC, tempUnit) : null;
+            const heat = day.hottest ? formatFeels('utci', day.hottest.feelsC, tempUnit) : null;
             const margin = g ? formatMargin(g.marginC, tempUnit) : null;
             const selected = day.dayOffset === chosen.dayOffset;
             return (
@@ -161,12 +161,12 @@ const Panel: React.FC = () => {
               {chosen.dayOffset === 0 ? COPY.bestTime.days[0] : chosen.dayOffset === 1 ? COPY.bestTime.days[1] : `${formatDay(chosen.startUtcMs, lng).weekday}, ${formatDay(chosen.startUtcMs, lng).date}`}
             </h3>
             <p className="m-0">
-              {COPY.calendar.hottest}: <strong>{formatHeatIndex(chosen.hottest.heatIndexC, tempUnit)}</strong>
+              {COPY.calendar.hottest}: <strong>{formatFeels('utci', chosen.hottest.feelsC, tempUnit)}</strong>
               {guide && <strong id="hc-calendar-margin"> {formatMargin(guide.marginC, tempUnit)}</strong>},{' '}
               {COPY.calendar.around(formatHour(chosen.hottest.utcMs, lng))}
             </p>
             <p className="m-0">
-              {COPY.calendar.coolest}: <strong>{formatHeatIndex(chosen.coolest.heatIndexC, tempUnit)}</strong>,{' '}
+              {COPY.calendar.coolest}: <strong>{formatFeels('utci', chosen.coolest.feelsC, tempUnit)}</strong>,{' '}
               {COPY.calendar.around(formatHour(chosen.coolest.utcMs, lng))}
             </p>
             {guide && <p id="hc-calendar-trust" className="m-0 font-semibold">{COPY.calendar.trust[guide.trust]}</p>}

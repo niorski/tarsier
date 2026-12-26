@@ -54,12 +54,14 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   await page.waitForTimeout(300);
   expect(forecastRequestCount).toBe(initialForecastCount);
 
-  // Expand 10 UTCI stress bands in legend
+  // The key explains the UTCI heat stress levels
   await page.click('#hc-options-close');
   await expect(page.locator('#hc-options-panel')).toHaveCount(0);
-  await page.click('#hc-stress-key-toggle');
-  await expect(page.locator('#hc-legend-hud')).toContainText('Extreme Heat Stress');
-  await expect(page.locator('#hc-legend-hud')).toContainText('No Thermal Stress');
+  await page.click('#hc-legend-more-toggle');
+  await expect(page.locator('#hc-legend-levels li')).toHaveCount(5);
+  await expect(page.locator('#hc-legend-levels')).toContainText('Extreme heat stress');
+  await expect(page.locator('#hc-legend-levels')).toContainText('No heat stress');
+  await page.click('#hc-legend-more-toggle');
 
   // Hover across map center -> Legend needle & HoverTooltip should appear and move
   const box = await page.locator('#hc-map-canvas').boundingBox();
@@ -93,19 +95,21 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
 
   // Test horizon progression & uncertainty % increase (48h -> 14d); these live under Options
   await page.click('#hc-options-btn');
-  // The UTCI layer has no measured margin, only the rough estimate
+  // Only UTCI has a measured margin; the others have the rough estimate
+  await expect(page.locator('#hc-margin-info')).toContainText('±2°C');
+  await page.click('#hc-layer-mrt');
   const pct48 = Number((await page.locator('#hc-uncertainty-badge').innerText()).match(/(\d+)%/)?.[1] ?? 0);
   await page.click('#hc-horizon-14d');
   await page.waitForTimeout(1800);
   await page.keyboard.press('Escape');
   await page.click('#hc-calendar-btn');
   await page.click('#hc-calendar-days [data-day="10"]');
-  // The calendar lists the heat index, so the map shows that layer
+  // The calendar lists UTCI, so the map shows that layer
   await expect(page.locator('#hc-legend-title')).toHaveText('How hot it feels');
   await page.click('#hc-calendar-close');
   await page.click('#hc-options-btn');
-  await expect(page.locator('#hc-margin-info')).toContainText('±4°C');
-  await page.click('#hc-layer-utci');
+  await expect(page.locator('#hc-margin-info')).toContainText('±2.5°C');
+  await page.click('#hc-layer-mrt');
   await expect
     .poll(async () => Number((await page.locator('#hc-uncertainty-badge').innerText()).match(/(\d+)%/)?.[1] ?? 0))
     .toBeGreaterThan(pct48);

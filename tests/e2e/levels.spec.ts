@@ -165,18 +165,19 @@ test.describe("Three levels of detail", () => {
     await expect(page.locator("#hc-options-panel")).toHaveCount(0);
     const legend = page.locator("#hc-legend-hud");
     for (const word of [
-      "Comfortable",
-      "Caution",
-      "Extreme Caution",
-      "Danger",
-      "Extreme Danger",
+      "No stress",
+      "Moderate",
+      "Strong",
+      "Very strong",
+      "Extreme",
     ]) {
       await expect(legend).toContainText(word);
     }
-    for (const range of ["27–32°C", "33–41°C", "42–51°C"]) {
+    for (const range of ["26–32°C", "32–38°C", "38–46°C", "46°C+"]) {
       await expect(legend).toContainText(range);
     }
-    await expect(legend).not.toContainText(/UTCI|MRT|UHI|NWP/);
+    await expect(legend).toContainText("UTCI heat stress, in the shade");
+    await expect(legend).not.toContainText(/MRT|UHI|NWP/);
     // Time in words
     await expect(page.locator("#hc-time-label")).toHaveText(
       /^(Today|Tomorrow|[A-Z][a-z]{2}( [A-Z][a-z]{2} \d+)?), \d{1,2}(:\d{2})? (AM|PM)$/,
@@ -184,10 +185,10 @@ test.describe("Three levels of detail", () => {
 
     // Ranges follow the unit setting
     await page.click("#hc-unit-f");
-    await expect(legend).toContainText("91–106°F");
-    await expect(legend).toContainText("80–90°F");
+    await expect(legend).toContainText("90–100°F");
+    await expect(legend).toContainText("79–90°F");
     await page.click("#hc-unit-c");
-    await expect(legend).toContainText("33–41°C");
+    await expect(legend).toContainText("32–38°C");
 
     // The marker follows the pointer
     const box = (await page.locator("#hc-map-canvas").boundingBox())!;
@@ -204,9 +205,9 @@ test.describe("Three levels of detail", () => {
     await expect(page.locator("#hc-inspector-place")).not.toHaveText("");
     await expect(page.locator("#hc-card-value")).toHaveText(/\d+°C/);
     await expect(page.locator("#hc-card-level")).toHaveText(
-      /Comfortable|Caution|Extreme Caution|Danger|Extreme Danger/,
+      /No heat stress|(Moderate|Strong|Very strong|Extreme) heat stress/,
     );
-    await expect(card).toContainText("Sun and shade");
+    await expect(page.locator("#hc-card-other")).toHaveText(/^In direct sun: \d+°C, .+ heat stress\.|^No sun at this hour/);
     await expect(card).toContainText("Best time to be outside");
     await expect(card).toContainText("Hottest time");
     await expect(page.locator("#hc-card-details")).toHaveCount(0);
@@ -465,13 +466,13 @@ test.describe("The card and the map stay in step", () => {
     await expect(page.locator("#hc-inspector-card")).toBeVisible();
     await page.waitForTimeout(400);
   };
-  /** Heat index shown under the pointer, rounded like the card */
+  /** UTCI shown under the pointer, in whole degrees like the card */
   const hovered = async (page: Page) => {
     await page.mouse.move(690, 410);
     await page.mouse.move(700, 420);
     await page.waitForTimeout(250);
     const text = (await page.locator("#hc-hover-tooltip").textContent()) ?? "";
-    return Number(text.match(/-?\d+\.\d/)![0]);
+    return Number(text.match(/-?\d+/)![0]);
   };
   const cardValue = async (page: Page) =>
     Number(((await page.locator("#hc-card-value").textContent()) ?? "").match(/-?\d+/)![0]);
@@ -496,14 +497,13 @@ test.describe("The card and the map stay in step", () => {
     await expect(page.getByText("Syncing…")).toHaveCount(0, { timeout: 12_000 });
     await page.keyboard.press("Escape");
     await page.waitForTimeout(1200);
-    // Whole tenths, so that 35.6 - 35 is 6 and not a hair more than 0.6
-    const apart = Math.round(Math.abs((await hovered(page)) - (await cardValue(page))) * 10);
-    expect(apart).toBeLessThanOrEqual(6);
+    // Both are rounded, so they can differ by one
+    expect(Math.abs((await hovered(page)) - (await cardValue(page)))).toBeLessThanOrEqual(1);
   });
 
   test("zooming out never leaves an old hour painted over Manila", async ({ page }) => {
     await loadMap(page, "/#lat=14.5995&lng=120.9842&z=8.4");
-    await setHour(page, 12);
+    await setHour(page, 5); // 1 PM
     await expect(page.locator("#hc-fine-status")).toHaveAttribute("data-status", "ready");
     await page.mouse.move(720, 450);
     for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 240);
@@ -514,7 +514,7 @@ test.describe("The card and the map stay in step", () => {
       return page.locator("#hc-hover-tooltip").textContent();
     };
     await page.mouse.move(721, 451);
-    expect(await read(12)).not.toBe(await read(20));
+    expect(await read(5)).not.toBe(await read(20)); // and 4 AM
   });
 
   test("the space bar presses the focused button instead of starting playback", async ({ page }) => {

@@ -7,6 +7,8 @@ import { mockOpenMeteo } from './helpers/openMeteoMock';
  * toggle takes away is exactly what we drew. (Layer specs are covered in tests/map/greenSpaces.test.ts.)
  */
 const ZOOM = 16;
+/** Mild weather at every hour, so that the ground under the trees is yellow whenever this runs */
+const MILD = { steadyAirC: 26 };
 const VIEW = { width: 1440, height: 900 };
 
 interface Feature {
@@ -150,7 +152,7 @@ test('the 2D fallback draws a green outline that the toggle hides', async ({ pag
 });
 
 test('a tower hides the trees and outline behind it, also after a style switch', async ({ page }) => {
-  await mockOpenMeteo(page);
+  await mockOpenMeteo(page, MILD);
   await page.setViewportSize({ width: 1000, height: 660 });
   // Makati, tilted, looking at Manila South Cemetery with a tower standing in front of it
   await page.goto('/#lat=14.5615&lng=121.0205&z=15.3&3d=1', { waitUntil: 'domcontentloaded' });
@@ -182,7 +184,7 @@ test('a tower hides the trees and outline behind it, also after a style switch',
 });
 
 test('trees stand up with 3D buildings, also on 3D terrain, with a disclaimer', async ({ page }) => {
-  await mockOpenMeteo(page);
+  await mockOpenMeteo(page, MILD);
   await page.setViewportSize({ width: 1000, height: 660 });
   await page.goto('/#lat=14.6505&lng=121.0750&z=16.2', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
@@ -211,7 +213,7 @@ test('trees stand up with 3D buildings, also on 3D terrain, with a disclaimer', 
 });
 
 test('buildings are solid until made see-through, and then show the 3D trees behind them', async ({ page }) => {
-  const counters = await mockOpenMeteo(page);
+  const counters = await mockOpenMeteo(page, MILD);
   await page.setViewportSize({ width: 1000, height: 660 });
   await page.goto('/#lat=14.5822&lng=120.9785&z=17', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });

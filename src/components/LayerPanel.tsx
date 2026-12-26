@@ -205,6 +205,51 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
         </div>
 
         <div className="space-y-5">
+          <Section title={COPY.options.sectionHeatModel}>
+            <Segmented
+              label={COPY.options.exposure}
+              options={[
+                {
+                  id: 'sun',
+                  domId: 'hc-exposure-sun',
+                  label: COPY.options.exposureSun,
+                  active: exposureMode === 'sun',
+                  onClick: () => setExposureMode('sun'),
+                  icon: <Sun className="h-4 w-4 text-amber-600" aria-hidden="true" />,
+                },
+                {
+                  id: 'shade',
+                  domId: 'hc-exposure-shade',
+                  label: COPY.options.exposureShade,
+                  active: exposureMode === 'shade',
+                  onClick: () => setExposureMode('shade'),
+                  icon: <Umbrella className="h-4 w-4 text-sky-600" aria-hidden="true" />,
+                },
+              ]}
+            />
+            <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
+              <span className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 opacity-80" aria-hidden="true" />
+                {COPY.options.heatIsland}
+              </span>
+              <button
+                id="hc-uhi-toggle"
+                type="button"
+                role="switch"
+                aria-checked={uhiEnabled}
+                aria-label={COPY.options.heatIsland}
+                onClick={() => setUhiEnabled(!uhiEnabled)}
+                className={`min-h-11 min-w-16 rounded-xl px-3 text-sm font-bold transition ${focusRing} ${
+                  uhiEnabled
+                    ? 'bg-orange-700 text-white'
+                    : 'bg-slate-300 text-slate-900 dark:bg-slate-700 dark:text-slate-100'
+                }`}
+              >
+                {uhiEnabled ? COPY.options.on : COPY.options.off}
+              </button>
+            </div>
+          </Section>
+
           <Section title={COPY.options.sectionMap}>
             <ToggleRow
               id="hc-outlines-toggle"
@@ -348,51 +393,6 @@ export const LayerPanel: React.FC<LayerPanelProps> = ({ open, onClose, onCapture
               icon={<Eye className="h-4 w-4 opacity-80" aria-hidden="true" />}
               checked={colorblindSafe}
               onChange={setColorblindSafe}
-            />
-          </Section>
-
-          <Section title={COPY.options.sectionHeatModel}>
-            <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
-              <span className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 opacity-80" aria-hidden="true" />
-                {COPY.options.heatIsland}
-              </span>
-              <button
-                id="hc-uhi-toggle"
-                type="button"
-                role="switch"
-                aria-checked={uhiEnabled}
-                aria-label={COPY.options.heatIsland}
-                onClick={() => setUhiEnabled(!uhiEnabled)}
-                className={`min-h-11 min-w-16 rounded-xl px-3 text-sm font-bold transition ${focusRing} ${
-                  uhiEnabled
-                    ? 'bg-orange-700 text-white'
-                    : 'bg-slate-300 text-slate-900 dark:bg-slate-700 dark:text-slate-100'
-                }`}
-              >
-                {uhiEnabled ? COPY.options.on : COPY.options.off}
-              </button>
-            </div>
-            <Segmented
-              label={COPY.options.exposure}
-              options={[
-                {
-                  id: 'sun',
-                  domId: 'hc-exposure-sun',
-                  label: COPY.options.exposureSun,
-                  active: exposureMode === 'sun',
-                  onClick: () => setExposureMode('sun'),
-                  icon: <Sun className="h-4 w-4 text-amber-600" aria-hidden="true" />,
-                },
-                {
-                  id: 'shade',
-                  domId: 'hc-exposure-shade',
-                  label: COPY.options.exposureShade,
-                  active: exposureMode === 'shade',
-                  onClick: () => setExposureMode('shade'),
-                  icon: <Umbrella className="h-4 w-4 text-sky-600" aria-hidden="true" />,
-                },
-              ]}
             />
           </Section>
 

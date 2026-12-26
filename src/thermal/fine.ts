@@ -117,6 +117,30 @@ function cellAt(spec: FineGridSpec, lng: number, lat: number): { x: number; y: n
   };
 }
 
+/** The cells whose centres surround a point, with their share in it, as sampleFine blends them. */
+function cellsAround(spec: FineGridSpec, lng: number, lat: number): Array<{ x: number; y: number; w: number }> | null {
+  if (!cellAt(spec, lng, lat)) return null;
+  const { width, height } = spec;
+  const [west, south, east, north] = spec.bounds;
+  const mySouth = latToMercatorY(south);
+  const u = (lng - west) / (east - west);
+  const v = (latToMercatorY(lat) - mySouth) / (latToMercatorY(north) - mySouth);
+  const gx = Math.max(0, Math.min(width - 1, u * width - 0.5));
+  const gy = Math.max(0, Math.min(height - 1, v * height - 0.5));
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const tx = gx - x0;
+  const ty = gy - y0;
+  return [
+    { x: x0, y: y0, w: (1 - tx) * (1 - ty) },
+    { x: x1, y: y0, w: tx * (1 - ty) },
+    { x: x0, y: y1, w: (1 - tx) * ty },
+    { x: x1, y: y1, w: tx * ty },
+  ].filter((c) => c.w > 0);
+}
+
 /** Land cell at a point as an UrbanMorphologyCell; null outside bounds */
 export function fineMorphologyAt(
   land: FineLandGrid,
@@ -136,20 +160,8 @@ export function blendedMorphologyAt(
   lng: number,
   lat: number
 ): UrbanMorphologyCell | null {
-  if (!cellAt(land, lng, lat)) return null;
-  const { width, height } = land;
-  const [west, south, east, north] = land.bounds;
-  const mySouth = latToMercatorY(south);
-  const u = (lng - west) / (east - west);
-  const v = (latToMercatorY(lat) - mySouth) / (latToMercatorY(north) - mySouth);
-  const gx = Math.max(0, Math.min(width - 1, u * width - 0.5));
-  const gy = Math.max(0, Math.min(height - 1, v * height - 0.5));
-  const x0 = Math.floor(gx);
-  const y0 = Math.floor(gy);
-  const x1 = Math.min(width - 1, x0 + 1);
-  const y1 = Math.min(height - 1, y0 + 1);
-  const tx = gx - x0;
-  const ty = gy - y0;
+  const around = cellsAround(land, lng, lat);
+  if (!around) return null;
   const out: UrbanMorphologyCell = {
     buildingDensity: 0,
     meanHeightM: 0,
@@ -159,13 +171,8 @@ export function blendedMorphologyAt(
     svf: 0,
     hasVectorDetail: true,
   };
-  for (const [x, y, w] of [
-    [x0, y0, (1 - tx) * (1 - ty)],
-    [x1, y0, tx * (1 - ty)],
-    [x0, y1, (1 - tx) * ty],
-    [x1, y1, tx * ty],
-  ] as const) {
-    const c = cellMorphology(land, y * width + x);
+  for (const { x, y, w } of around) {
+    const c = cellMorphology(land, y * land.width + x);
     out.buildingDensity += w * c.buildingDensity;
     out.meanHeightM += w * c.meanHeightM;
     out.imperviousFraction += w * c.imperviousFraction;
@@ -656,12 +663,12 @@ export interface FinePointDetail extends FinePointSummary {
 }
 
 /** Raw weather interpolated to a point, with the same missing-data policy as the frame solver. */
-function weatherAtPoint(
+export function weatherAtPoint(
   weather: RawWeatherGridPayload,
   hourIndex: number,
   lng: number,
   lat: number
-): { ta: number; rh: number; v10: number; cloud: number; ghi: number } | null {
+): { ta: number; rh: number; v10: number; cloud: number; ghi: number; dni: number; dhi: number } | null {
   const { width, height } = weather;
   if (width < 2 || height < 2) return null;
   const hours = weather.timestampsUtcMs.length;
@@ -701,7 +708,7 @@ function weatherAtPoint(
   }
   if (nOk === 0) return null;
   if (nOk < nPos) for (let k = 0; k < 4; k++) w[k] = w[k]! > 0 && ok[k] ? 1 / nOk : 0;
-  const r = { ta: 0, rh: 0, v10: 0, cloud: 0, ghi: 0 };
+  const r = { ta: 0, rh: 0, v10: 0, cloud: 0, ghi: 0, dni: 0, dhi: 0 };
   for (let k = 0; k < 4; k++) {
     if (w[k]! <= 0) continue;
     const p = base + idx[k]!;
@@ -710,28 +717,47 @@ function weatherAtPoint(
     r.v10 += w[k]! * weather.v10Ms[p]!;
     r.cloud += w[k]! * weather.cloudCoverPct[p]!;
     r.ghi += w[k]! * weather.ghiWm2[p]!;
+    r.dni += w[k]! * weather.dniWm2[p]!;
+    r.dhi += w[k]! * weather.dhiWm2[p]!;
   }
   return r;
 }
 
+export interface SunShade {
+  shadeC: number;
+  sunC: number;
+}
+
 /**
- * Heat index at one point for every forecast hour, worked out as the frame solver colours it.
- * NaN where the weather is missing; null outside the land grid.
+ * UTCI at one point for every forecast hour, in the shade and in direct sun, worked out as the frame
+ * solver colours it. NaN where the weather is missing; null outside the land grid.
  */
-export function heatIndexByHour(
+export function utciByHour(
   land: FineLandGrid,
   weather: RawWeatherGridPayload,
   lng: number,
   lat: number,
-  uhiEnabled: boolean
-): Float32Array | null {
-  const point = blendedMorphologyAt(land, lng, lat);
-  if (!point) return null;
+  uhiEnabled: boolean,
+  /** Only this hour; every hour when left out */
+  onlyHour?: number
+): SunShade[] | null {
+  const around = cellsAround(land, lng, lat);
+  if (!around) return null;
   const typical = typicalLandCell(land);
-  const out = new Float32Array(weather.timestampsUtcMs.length).fill(NaN);
-  for (let h = 0; h < out.length; h++) {
-    const w = weatherAtPoint(weather, h, lng, lat);
-    if (!w) continue;
+  const [west, south, east, north] = land.bounds;
+  const mySouth = latToMercatorY(south);
+  const cells = around.map(({ x, y, w }) => ({
+    w,
+    morphology: cellMorphology(land, y * land.width + x),
+    lng: west + ((x + 0.5) / land.width) * (east - west),
+    lat: mercatorYToLat(mySouth + ((y + 0.5) / land.height) * (latToMercatorY(north) - mySouth)),
+  }));
+  const nearest = cells.reduce((best, c) => (c.w > best.w ? c : best));
+  const hours = onlyHour === undefined ? Array.from(weather.timestampsUtcMs, (_, h) => h) : [onlyHour];
+
+  const cellAtHour = (cell: (typeof cells)[number], h: number): SunShade => {
+    const w = weatherAtPoint(weather, h, cell.lng, cell.lat);
+    if (!w) return { shadeC: NaN, sunC: NaN };
     const utcMs = weather.timestampsUtcMs[h]!;
     const dt = new Date(utcMs);
     const inputs = {
@@ -739,18 +765,45 @@ export function heatIndexByHour(
       v10Ms: w.v10,
       cloudCoverPct: w.cloud,
       ghiWm2: w.ghi,
-      solarAltitudeDeg: getSolarPosition(lat, lng, utcMs).altitudeDeg,
-      localSolarHour: (((dt.getUTCHours() + dt.getUTCMinutes() / 60 + lng / 15) % 24) + 24) % 24,
+      solarAltitudeDeg: getSolarPosition(cell.lat, cell.lng, utcMs).altitudeDeg,
+      localSolarHour: (((dt.getUTCHours() + dt.getUTCMinutes() / 60 + cell.lng / 15) % 24) + 24) % 24,
     };
+    const uhi = uhiEnabled ? computeUrbanHeatIsland({ morphology: cell.morphology, ...inputs }) : null;
     // The forecast already includes the typical cell's warmth, so only the difference is added
-    const deltaC = uhiEnabled
-      ? computeUrbanHeatIsland({ morphology: point, ...inputs }).totalAirDeltaC -
-        computeUrbanHeatIsland({ morphology: typical, ...inputs }).totalAirDeltaC
-      : 0;
-    const taEff = w.ta + deltaC;
-    out[h] = computeHeatIndexC(taEff, rhAtConstantVaporPressure(w.ta, w.rh, taEff));
-  }
-  return out;
+    const taC = uhi
+      ? w.ta + uhi.totalAirDeltaC - computeUrbanHeatIsland({ morphology: typical, ...inputs }).totalAirDeltaC
+      : w.ta;
+    const rhPct = rhAtConstantVaporPressure(w.ta, w.rh, taC);
+    const at = (fSun: number) =>
+      computeUTCI(
+        taC,
+        computeSolarMRT({
+          taC,
+          rhPct,
+          ghiWm2: w.ghi,
+          dniWm2: w.dni,
+          dhiWm2: w.dhi,
+          cloudCoverPct: w.cloud,
+          solarAltitudeDeg: inputs.solarAltitudeDeg,
+          fSun,
+          ...(uhi && { svf: uhi.svfEffective, groundAlbedo: uhi.groundAlbedo, groundHeatingCoeff: uhi.groundHeatingCoeff }),
+        }),
+        w.v10,
+        rhPct
+      ).utciC;
+    return { shadeC: at(0), sunC: at(1) };
+  };
+
+  return hours.map((h) => {
+    const mix = { shadeC: 0, sunC: 0 };
+    for (const cell of cells) {
+      const c = cellAtHour(cell, h);
+      mix.shadeC += cell.w * c.shadeC;
+      mix.sunC += cell.w * c.sunC;
+    }
+    // Next to a gap the map takes the nearest cell alone
+    return Number.isFinite(mix.shadeC) ? mix : cellAtHour(nearest, h);
+  });
 }
 
 const FACTORIAL = [1, 1, 2, 6, 24];

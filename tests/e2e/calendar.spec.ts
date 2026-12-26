@@ -24,7 +24,7 @@ test('the calendar shows two weeks with a margin of error, and a day moves the m
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const counters = await open(page);
-  await expect(page.locator('#hc-time-margin')).toContainText('±3°C');
+  await expect(page.locator('#hc-time-margin')).toContainText('±2°C');
 
   await page.click('#hc-calendar-btn');
   await expect(page.locator('#hc-calendar-title')).toBeFocused();
@@ -32,7 +32,7 @@ test('the calendar shows two weeks with a margin of error, and a day moves the m
   await expect(page.locator('#hc-calendar-message')).toHaveCount(0);
   const loaded = counters.forecastRequests;
 
-  for (const [day, margin, trust] of [[1, '±4', 'forecast'], [4, '±4', 'rough'], [9, '±4', 'season']] as const) {
+  for (const [day, margin, trust] of [[1, '±2', 'forecast'], [4, '±2', 'rough'], [9, '±2.5', 'season']] as const) {
     const cell = page.locator(`#hc-calendar-days [data-day="${day}"]`);
     await expect(cell).toContainText(margin);
     await expect(cell).toHaveAttribute('data-trust', trust);
@@ -65,7 +65,7 @@ test('an activity can be planned for any day of the calendar', async ({ page }) 
   await expect(page.locator('#hc-best-time-title')).toHaveText('Best time to jog or run');
   await expect(page.locator('#hc-best-time-other-day')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#hc-best-time-list button')).toHaveCount(3);
-  await expect(page.locator('#hc-best-time-margin')).toContainText('±4°C');
+  await expect(page.locator('#hc-best-time-margin')).toContainText('±2°C');
 });
 
 test('outside Metro Manila there is a calendar but no margin of error', async ({ page }) => {

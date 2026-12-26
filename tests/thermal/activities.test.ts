@@ -15,7 +15,7 @@ const manila = (day: number, hour: number, minute = 0) => Date.UTC(2026, 2, 10 +
 const heat = (h: number) => 28 + 12 * Math.max(0, 1 - Math.abs(h - 13) / 7);
 const forecast: HourHeat[] = Array.from({ length: 48 }, (_, i) => {
   const utcMs = manila(0, 8) + i * HOUR;
-  return { utcMs, heatIndexC: heat((8 + i) % 24) };
+  return { utcMs, feelsC: heat((8 + i) % 24) };
 });
 const activity = (id: string) => ACTIVITIES.find((a) => a.id === id)!;
 const hoursOf = (hours: HourHeat[]) => hours.map((h) => new Date(h.utcMs + 8 * HOUR).getUTCHours());
@@ -63,13 +63,13 @@ describe('ranking the hours', () => {
     expect(Math.min(...hoursOf(r.hours))).toBe(7);
     expect(Math.max(...hoursOf(r.hours))).toBe(17);
     for (let i = 1; i < r.hours.length; i++) {
-      expect(r.hours[i]!.heatIndexC).toBeGreaterThanOrEqual(r.hours[i - 1]!.heatIndexC);
+      expect(r.hours[i]!.feelsC).toBeGreaterThanOrEqual(r.hours[i - 1]!.feelsC);
     }
     expect(hoursOf([r.hottest!])).toEqual([13]);
   });
 
   it('keeps equal hours in time order, for the coolest and the hottest', () => {
-    const flat = forecast.map((h) => ({ ...h, heatIndexC: 30 }));
+    const flat = forecast.map((h) => ({ ...h, feelsC: 30 }));
     const r = rankActivityDay(flat, LNG, activity('picnic'), 1, manila(0, 10));
     expect(hoursOf(r.hours)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     expect(hoursOf([r.hottest!])).toEqual([7]);
@@ -95,7 +95,7 @@ describe('ranking the hours', () => {
   });
 
   it('does not rank around a gap or without a forecast', () => {
-    const gap = forecast.map((h) => (h.utcMs === manila(1, 9) ? { ...h, heatIndexC: NaN } : h));
+    const gap = forecast.map((h) => (h.utcMs === manila(1, 9) ? { ...h, feelsC: NaN } : h));
     expect(rankActivityDay(gap, LNG, activity('laundry'), 1, manila(0, 10)).status).toBe('missing');
     expect(rankActivityDay([], LNG, activity('laundry'), 0, manila(0, 10)).status).toBe('missing');
   });

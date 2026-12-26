@@ -17,18 +17,19 @@ import {
 import { useMapStore } from '../store/useMapStore';
 import { computeGoingOutAdvice } from '../thermal/advisory';
 import { scalarColor } from '../thermal/colormaps';
-import { classifyHeatIndex, comparisonFor, describeUTCI } from '../thermal/constants';
+import { levelAt } from '../thermal/levels';
 import type { ActivityRating, HourlyThermalPoint } from '../thermal/types';
 import {
   convertTempFromC,
   formatDeltaSize,
+  formatFeels,
   formatFriendlyTime,
-  formatHeatIndex,
-  formatHeatLevelRange,
+  formatLevelRange,
   formatTemp,
   formatWind,
 } from '../utils/format';
 import { COPY } from './copy';
+import { otherExposure } from './sunShade';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
@@ -152,7 +153,7 @@ const PlaceCard: React.FC = () => {
   const mapView = useMapStore((s) => s.mapView);
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
-  const activeMetric = useMapStore((s) => s.activeMetric);
+  const exposureMode = useMapStore((s) => s.exposureMode);
   const uhiEnabled = useMapStore((s) => s.uhiEnabled);
   const referenceNowUtcMs = useMapStore((s) => s.referenceNowUtcMs);
   const pinInspectedToCompare = useMapStore((s) => s.pinInspectedToCompare);
@@ -178,9 +179,8 @@ const PlaceCard: React.FC = () => {
 
   const expanded = expandedId === inspected.id;
   const isGround = mapView === 'surface_heat';
-  const utciCat = describeUTCI(pt.utciC);
-  const level = classifyHeatIndex(pt.heatIndexC);
-  const comparison = comparisonFor(pt.heatIndexC);
+  const level = levelAt('utci', pt.utciC);
+  const other = otherExposure({ shadeC: pt.utciShadeC, sunC: pt.utciSunC }, exposureMode);
   const place = inspected.cityName ?? inspected.name;
   const subPlace = inspected.cityName && inspected.name !== inspected.cityName ? inspected.name : null;
   // With the heat island effect off, the number on the card has no neighbourhood part to explain
@@ -197,15 +197,13 @@ const PlaceCard: React.FC = () => {
     ? 'cooler'
     : 'same';
 
-  // Big number: ground temperature in the Ground heat layer, otherwise the heat index.
-  let bigValueC: number | null = null;
+  // Big number: ground heat rank in the Ground heat layer, otherwise UTCI.
   let bigColor: readonly [number, number, number] | null = null;
   let bigWord = '';
   let bigRange = '';
   let groundRankPct: number | null = null;
   let bigNote = '';
   if (isGround) {
-    bigValueC = null;
     const rank = inspected.surfaceHeatRank;
     if (rank !== null && Number.isFinite(rank)) {
       groundRankPct = Math.round(rank);
@@ -216,22 +214,15 @@ const PlaceCard: React.FC = () => {
       bigWord = COPY.card.groundNoData;
     }
   } else {
-    bigValueC = Number.isFinite(pt.heatIndexC) ? pt.heatIndexC : null;
     if (level) {
-      bigColor = scalarColor('heat_index', pt.heatIndexC, colorMode, colorblindSafe);
+      bigColor = scalarColor('utci', pt.utciC, colorMode, colorblindSafe);
       bigWord = level.label;
-      bigRange = formatHeatLevelRange(level, tempUnit);
+      bigRange = formatLevelRange('utci', level, tempUnit);
       bigNote = level.guidance;
     } else {
       bigWord = COPY.card.noValue;
     }
   }
-
-  const shadeDelta = advice.sunVsShadeDeltaC;
-  const shadeText =
-    Number.isFinite(shadeDelta) && shadeDelta >= 1
-      ? COPY.card.shadeCooler(formatDeltaSize(shadeDelta, tempUnit))
-      : COPY.card.shadeSame;
 
   const whyLabel =
     direction === 'hotter'
@@ -240,7 +231,7 @@ const PlaceCard: React.FC = () => {
       ? COPY.card.whyCooler
       : COPY.card.whySame;
 
-  const sunShadeDeltaForBadge = shadeDelta;
+  const sunShadeDeltaForBadge = advice.sunVsShadeDeltaC;
 
   return (
     <aside
@@ -287,13 +278,11 @@ const PlaceCard: React.FC = () => {
                   ? groundRankPct !== null
                     ? `${groundRankPct}%`
                     : '—'
-                  : bigValueC !== null
-                  ? formatHeatIndex(bigValueC, tempUnit)
-                  : '—'}
+                  : formatFeels('utci', pt.utciC, tempUnit)}
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--hc-text-muted)]">
-                  {isGround ? '' : COPY.card.heatIndexLabel}
+                  {isGround ? '' : other ? COPY.card.feelsWhere[exposureMode] : COPY.card.feelsLabel}
                 </div>
                 <div id="hc-card-level" className="text-lg leading-tight font-bold">
                   {bigWord}
@@ -303,29 +292,39 @@ const PlaceCard: React.FC = () => {
             </div>
 
             {bigNote && <p className="m-0 mt-2 text-sm leading-snug">{bigNote}</p>}
-            {!isGround && activeMetric === 'heat_index' && comparison && (
-              <p id="hc-card-comparison" className="m-0 mt-1 text-sm leading-snug text-[var(--hc-text-muted)] italic">
-                {COPY.card.comparison(comparison)}
+            {!isGround && inspected.versusUsual && (
+              <p id="hc-card-usual" className="m-0 mt-1 text-sm leading-snug font-semibold">
+                {COPY.usual[inspected.versusUsual]}
               </p>
             )}
 
-            {isGround && !Number.isFinite(pt.heatIndexC) ? null : isGround ? (
+            {isGround && level && (
               <p className="m-0 mt-1 text-xs text-[var(--hc-text-muted)]">
-                {COPY.card.heatIndexLabel} {formatHeatIndex(pt.heatIndexC, tempUnit)}
-                {level ? ` (${level.label})` : ''}
+                {other ? COPY.card.feelsWhere[exposureMode] : COPY.card.feelsLabel}: {formatFeels('utci', pt.utciC, tempUnit)} (
+                {level.label})
               </p>
-            ) : null}
+            )}
 
             {/* Sun versus shade */}
-            <div className="mt-2.5 flex items-start gap-2 rounded-xl bg-sky-500/10 px-2.5 py-2 text-sm leading-snug">
-              <span className="mt-0.5 flex shrink-0 items-center gap-0.5" aria-hidden="true">
-                <Sun className="h-4 w-4 text-amber-600" />
-                <Umbrella className="h-4 w-4 text-sky-700 dark:text-sky-300" />
-              </span>
-              <span>
-                <strong>{COPY.card.sunShade}.</strong> {shadeText}
-              </span>
-            </div>
+            {level && (
+              <div className="mt-2.5 flex items-start gap-2 rounded-xl bg-sky-500/10 px-2.5 py-2 text-sm leading-snug">
+                <span className="mt-0.5 flex shrink-0 items-center gap-0.5" aria-hidden="true">
+                  <Sun className="h-4 w-4 text-amber-600" />
+                  <Umbrella className="h-4 w-4 text-sky-700 dark:text-sky-300" />
+                </span>
+                <span id="hc-card-other">
+                  {other ? (
+                    <>
+                      {COPY.card.otherExposure[exposureMode]}: <strong>{formatFeels('utci', other.valueC, tempUnit)}</strong>,{' '}
+                      {other.level.label.toLowerCase()}.
+                      {pt.shadedByBuildingM !== null && ` ${COPY.card.buildingShade}`}
+                    </>
+                  ) : (
+                    COPY.card.noSun
+                  )}
+                </span>
+              </div>
+            )}
 
             {/* Best and worst time */}
             <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
@@ -427,8 +426,8 @@ const PlaceCard: React.FC = () => {
                 <div className="flex items-center gap-2 text-xs">
                   <Thermometer className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
-                    <strong>{utciCat.label}</strong> (UTCI {formatTemp(pt.utciC, tempUnit, 1)}) • ~
-                    {pt.uncertainty.missProbabilityPct}% likely off
+                    UTCI <strong>{formatTemp(pt.utciC, tempUnit, 1)}</strong> • Heat index{' '}
+                    <strong>{formatFeels('heat_index', pt.heatIndexC, tempUnit)}</strong>
                   </span>
                 </div>
 
@@ -506,7 +505,7 @@ const PlaceCard: React.FC = () => {
                         <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-black/10 pt-1.5 dark:border-white/15">
                           <span>
                             Best window: <strong>{clock(advice.bestUtcMs)}</strong> (
-                            {formatHeatIndex(advice.bestHeatIndexC, tempUnit)} heat index)
+                            {formatFeels('utci', advice.bestUtciC, tempUnit)})
                           </span>
                           <span>
                             Peak: <strong>{clock(advice.hottestUtcMs)}</strong>
@@ -633,7 +632,6 @@ const PlaceCard: React.FC = () => {
 export const InspectorCard: React.FC = () => {
   const inspected = useMapStore((s) => s.inspected);
   const mapView = useMapStore((s) => s.mapView);
-  const activeMetric = useMapStore((s) => s.activeMetric);
   const id = inspected?.id;
   const [spoken, setSpoken] = useState('');
   // Say the result once per place; the slider would otherwise make a screen reader talk nonstop
@@ -644,7 +642,7 @@ export const InspectorCard: React.FC = () => {
       return;
     }
     const pt = at.timeline[Math.min(hourIndex, at.timeline.length - 1)];
-    const level = pt ? classifyHeatIndex(pt.heatIndexC) : null;
+    const level = pt ? levelAt('utci', pt.utciC) : null;
     const rank = at.surfaceHeatRank;
     const value =
       mapView === 'surface_heat'
@@ -652,12 +650,12 @@ export const InspectorCard: React.FC = () => {
           ? COPY.card.groundNoData
           : COPY.card.groundRank(Math.round(rank))
         : pt && level
-        ? `${COPY.card.heatIndexLabel} ${formatHeatIndex(pt.heatIndexC, tempUnit)}, ${level.label}. ${level.guidance}${
-            activeMetric === 'heat_index' ? ` ${COPY.card.comparison(comparisonFor(pt.heatIndexC) ?? '')}` : ''
+        ? `${COPY.card.feelsLabel} ${formatFeels('utci', pt.utciC, tempUnit)}, ${level.label}. ${level.guidance}${
+            at.versusUsual ? ` ${COPY.usual[at.versusUsual]}` : ''
           }`
         : COPY.card.noValue;
     setSpoken(`${at.cityName ?? at.name}. ${value}`);
-  }, [id, mapView, activeMetric]);
+  }, [id, mapView]);
 
   return (
     <>

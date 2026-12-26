@@ -44,7 +44,7 @@ export const ForecastControls: React.FC = () => {
 
   const activeUtcMs = timestampsUtcMs[hourIndex] ?? Date.now();
   const leadHours = Math.max(0, (activeUtcMs - referenceNowUtcMs) / 3_600_000);
-  const margin = activeMetric === 'heat_index' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
+  const margin = activeMetric === 'utci' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
 
   return (
     <div className="space-y-2">
@@ -136,7 +136,7 @@ export const TimeScrubber: React.FC = () => {
   const timeLabel = formatFriendlyTime(activeUtcMs, viewportCenter[0], referenceNowUtcMs);
   const solar = getSolarPosition(viewportCenter[1], viewportCenter[0], activeUtcMs);
   const syncing = isFetchingWeather || isComputingWorker;
-  const margin = activeMetric === 'heat_index' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
+  const margin = activeMetric === 'utci' ? marginAt(viewportCenter, activeUtcMs, referenceNowUtcMs) : null;
   // Over a week or two the calendar picks the day and the slider covers just that day
   let first = 0;
   let last = Math.max(0, hoursCount - 1);

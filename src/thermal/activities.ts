@@ -59,7 +59,8 @@ export function searchActivities(text: string): Activity[] {
 
 export interface HourHeat {
   utcMs: number;
-  heatIndexC: number;
+  /** UTCI, for the exposure chosen on the map (shade unless switched to sun) */
+  feelsC: number;
 }
 
 export interface DayRanking {
@@ -67,7 +68,7 @@ export interface DayRanking {
   status: 'ready' | 'over' | 'missing';
   /** Coolest first; empty unless ready */
   hours: HourHeat[];
-  /** Highest heat index among the same hours */
+  /** Hottest of the same hours */
   hottest: HourHeat | null;
 }
 
@@ -76,8 +77,8 @@ const HOUR_MS = 3_600_000;
 /** Coolest first; equal hours stay in time order. Hours without a value are left out. */
 export function rankCoolest(hours: readonly HourHeat[]): HourHeat[] {
   return hours
-    .filter((h) => Number.isFinite(h.heatIndexC))
-    .sort((a, b) => a.heatIndexC - b.heatIndexC || a.utcMs - b.utcMs);
+    .filter((h) => Number.isFinite(h.feelsC))
+    .sort((a, b) => a.feelsC - b.feelsC || a.utcMs - b.utcMs);
 }
 
 /**
@@ -92,16 +93,16 @@ export function rankActivityDay(
   nowUtcMs: number
 ): DayRanking {
   const midnightUtcMs = localMidnightUtcMs(lng, dayOffset, nowUtcMs);
-  const byTime = new Map(timeline.map((h) => [h.utcMs, h.heatIndexC]));
+  const byTime = new Map(timeline.map((h) => [h.utcMs, h.feelsC]));
   const wanted: HourHeat[] = [];
   for (let h = activity.fromHour; h <= activity.toHour; h++) {
     const utcMs = midnightUtcMs + h * HOUR_MS;
-    if (utcMs + HOUR_MS > nowUtcMs) wanted.push({ utcMs, heatIndexC: byTime.get(utcMs) ?? NaN });
+    if (utcMs + HOUR_MS > nowUtcMs) wanted.push({ utcMs, feelsC: byTime.get(utcMs) ?? NaN });
   }
   if (wanted.length === 0) return { status: 'over', hours: [], hottest: null };
   const hours = rankCoolest(wanted);
   // A gap could hide the coolest hour, so an incomplete day is not ranked
   if (hours.length < wanted.length) return { status: 'missing', hours: [], hottest: null };
-  const hottest = hours.find((h) => h.heatIndexC === hours.at(-1)!.heatIndexC)!;
+  const hottest = hours.find((h) => h.feelsC === hours.at(-1)!.feelsC)!;
   return { status: 'ready', hours, hottest };
 }

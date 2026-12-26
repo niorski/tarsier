@@ -16,8 +16,8 @@ describe('About page UTCI example', () => {
   });
 
   it('shows shade one stress level below the sun', () => {
-    expect(ex.sun.stress).toBe('Very Strong Heat Stress');
-    expect(ex.shade.stress).toBe('Strong Heat Stress');
+    expect(ex.sun.stress).toBe('Very strong heat stress');
+    expect(ex.shade.stress).toBe('Strong heat stress');
     expect(classifyUTCI(ex.sun.utciC).label).toBe(ex.sun.stress);
     expect(ex.heatIndexLabel).toBe('Extreme Caution');
   });

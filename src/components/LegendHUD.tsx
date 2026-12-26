@@ -1,41 +1,30 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle, Info } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
-import { buildLegendGradientCSS, COMFORTABLE_FROM_C, heatLevelColors, normalizeMetricValue } from '../thermal/colormaps';
-import {
-  classifyHeatIndex,
-  comparisonFor,
-  HEAT_INDEX_LEVELS,
-  METRIC_METADATA,
-  scalarMetadata,
-  UTCI_STRESS_CATEGORIES,
-} from '../thermal/constants';
-import { formatHeatIndex, formatHeatLevelRange, formatMetricTick, formatTemp } from '../utils/format';
+import { buildLegendGradientCSS, heatLevelColors, keyPosition, normalizeMetricValue } from '../thermal/colormaps';
+import { METRIC_METADATA, scalarMetadata } from '../thermal/constants';
+import { isLevelMetric, levelAt, levelsOf, type LevelMetric } from '../thermal/levels';
+import { formatFeels, formatHour, formatLevelRange, formatMetricTick, formatTemp, formatWind } from '../utils/format';
 import { COPY } from './copy';
-import { FeelsLikeList } from './FeelsLikeList';
 import { GreenSpacesList, GreenSpacesToggle, useGreenSpacesInView } from './GreenSpacesInView';
 import { GreenSpaceMark } from './GreenSpaceMark';
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
-/** Relative widths of the five level blocks; the first is wider because "Comfortable" is a long word. */
-const LEVEL_WIDTHS = [1.25, 1, 1, 1, 1] as const;
-const LEVEL_WIDTH_TOTAL = LEVEL_WIDTHS.reduce((a, b) => a + b, 0);
+/** Relative widths of the five level blocks; "Comfortable" and "Very strong" need more room. */
+const LEVEL_WIDTHS: Record<LevelMetric, readonly number[]> = {
+  utci: [1, 1, 1, 1.1, 1],
+  heat_index: [1.25, 1, 1, 1, 1],
+};
+/** An airport reading older than this says little about now */
+const READING_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
-/** Where a heat index value sits across the five level blocks (0..1). */
-function levelBarPosition(valueC: number, domain: [number, number]): number {
-  const n = HEAT_INDEX_LEVELS.length;
-  for (let i = 0; i < n; i++) {
-    const level = HEAT_INDEX_LEVELS[i]!;
-    if (valueC >= level.minC && valueC < level.maxC) {
-      const lo = Number.isFinite(level.minC) ? level.minC : COMFORTABLE_FROM_C;
-      const hi = Number.isFinite(level.maxC) ? level.maxC : domain[1];
-      const frac = hi > lo ? Math.max(0, Math.min(1, (valueC - lo) / (hi - lo))) : 0;
-      const before = LEVEL_WIDTHS.slice(0, i).reduce((a, b) => a + b, 0);
-      return (before + frac * LEVEL_WIDTHS[i]!) / LEVEL_WIDTH_TOTAL;
-    }
-  }
-  return valueC < 0 ? 0 : 1;
+/** Where a value sits across the five level blocks (0..1). */
+function levelBarPosition(metric: LevelMetric, valueC: number): number {
+  const widths = LEVEL_WIDTHS[metric];
+  const sum = (w: readonly number[]) => w.reduce((a, b) => a + b, 0);
+  const { level, along } = keyPosition(metric, valueC);
+  return (sum(widths.slice(0, level)) + along * widths[level]!) / sum(widths);
 }
 
 const Needle: React.FC<{ leftPct: number; text: string }> = ({ leftPct, text }) => (
@@ -63,32 +52,40 @@ export const LegendHUD: React.FC = () => {
   const weatherFetchedAtMs = useMapStore((s) => s.weatherFetchedAtMs);
   const fineStatus = useMapStore((s) => s.fineStatus);
   const surfaceHeatInfo = useMapStore((s) => s.surfaceHeatInfo);
+  const exposureMode = useMapStore((s) => s.exposureMode);
+  const windUnit = useMapStore((s) => s.windUnit);
+  const airportReading = useMapStore((s) => s.airportReading);
   const hasInspected = useMapStore((s) => s.inspected !== null || s.activityId !== null || s.calendarOpen);
 
   const [moreOpen, setMoreOpen] = useState(false);
-  const [stressKeyOpen, setStressKeyOpen] = useState(false);
+  const [scaleOpen, setScaleOpen] = useState(false);
   const [greenOpen, setGreenOpen] = useState(false);
   const greenSpaces = useGreenSpacesInView();
 
   const isGround = mapView === 'surface_heat';
-  const isLevels = !isGround && activeMetric === 'heat_index';
+  const levelMetric = !isGround && isLevelMetric(activeMetric) ? activeMetric : null;
   const scalarId = isGround ? 'surface_heat' : activeMetric;
   const meta = scalarMetadata(scalarId);
   const [minDomain, maxDomain] = meta.domain;
   const gradientCSS = buildLegendGradientCSS(scalarId, isGround ? 'continuous' : colorMode, colorblindSafe);
 
   const hoverValue = hoverReadout !== null && Number.isFinite(hoverReadout.value) ? hoverReadout.value : null;
-  const hoverLevel = isLevels && hoverValue !== null ? classifyHeatIndex(hoverValue) : null;
-  // One spot in everyday words: under the pointer, or else the middle of the map
-  const spotValue = isLevels ? (hoverValue ?? centerReadout?.value ?? NaN) : NaN;
-  const spotObject = comparisonFor(spotValue);
+  const hoverLevel = levelMetric && hoverValue !== null ? levelAt(levelMetric, hoverValue) : null;
+  // One spot in words: under the pointer, or else the middle of the map
+  const spot = hoverValue !== null ? hoverReadout : centerReadout;
+  const spotLevel = levelMetric && spot ? levelAt(levelMetric, spot.value) : null;
+  const usual = levelMetric === 'utci' ? spot?.versusUsual : null;
+  const reading =
+    airportReading && fineStatus !== 'outside' && Date.now() - airportReading.utcMs < READING_MAX_AGE_MS
+      ? airportReading
+      : null;
   // Ground heat is a 0-100 rank, never degrees
   const needleText =
     hoverValue !== null
       ? isGround
         ? `${Math.round(hoverValue)}%`
-        : isLevels
-        ? formatHeatIndex(hoverValue, tempUnit)
+        : levelMetric
+        ? formatFeels(levelMetric, hoverValue, tempUnit)
         : formatTemp(hoverValue, tempUnit, 0, Boolean(meta.isDelta))
       : '';
 
@@ -112,11 +109,11 @@ export const LegendHUD: React.FC = () => {
       ? COPY.status.outside
       : COPY.legend.neighbourhoodEstimate;
 
-  const title = isGround ? COPY.ground.title : isLevels ? COPY.legend.feelsLikeTitle : meta.name;
+  const title = isGround ? COPY.ground.title : levelMetric ? COPY.legend.levelsTitle[levelMetric] : meta.name;
   const subtitle = isGround
     ? COPY.ground.seenBySatellite
-    : isLevels
-    ? COPY.legend.feelsLikeSubtitle
+    : levelMetric
+    ? COPY.legend.levelsSubtitle(levelMetric, exposureMode)
     : COPY.legend.expertTitle;
 
   const groundNoData =
@@ -164,14 +161,15 @@ export const LegendHUD: React.FC = () => {
               </span>
             )}
           </p>
-          {spotObject && (
+          {spotLevel && levelMetric && (
             <p id="hc-key-spot" className="m-0 text-[11px] leading-snug">
               <span className="text-[var(--hc-text-muted)]">
                 {hoverValue !== null ? COPY.keySpot.pointer : COPY.keySpot.middle}:
               </span>{' '}
               <span className="font-semibold">
-                {COPY.keySpot.text(formatHeatIndex(spotValue, tempUnit), spotObject)}
+                {COPY.keySpot.text(formatFeels(levelMetric, spot!.value, tempUnit), spotLevel.shortLabel)}
               </span>
+              {usual && <span> {COPY.usualShort[usual]}</span>}
             </p>
           )}
           {greenSpaces && (
@@ -201,20 +199,20 @@ export const LegendHUD: React.FC = () => {
         </div>
 
         {/* Colour key */}
-        {isLevels ? (
+        {levelMetric ? (
           <div className="relative mt-0.5 [@media(hover:hover)]:pt-6">
             {hoverValue !== null && (
               <Needle
-                leftPct={levelBarPosition(hoverValue, [minDomain, maxDomain])}
+                leftPct={levelBarPosition(levelMetric, hoverValue)}
                 text={needleText}
               />
             )}
             <ol
               aria-label={COPY.legend.levelsAriaLabel}
               className="m-0 grid list-none gap-1 p-0"
-              style={{ gridTemplateColumns: LEVEL_WIDTHS.map((w) => `${w}fr`).join(" ") }}
+              style={{ gridTemplateColumns: LEVEL_WIDTHS[levelMetric].map((w) => `${w}fr`).join(' ') }}
             >
-              {HEAT_INDEX_LEVELS.map((level) => {
+              {levelsOf(levelMetric).map((level) => {
                 const active = hoverLevel?.id === level.id;
                 return (
                   <li key={level.id} className="min-w-0 text-center" data-level={level.id}>
@@ -223,7 +221,7 @@ export const LegendHUD: React.FC = () => {
                         active ? 'ring-2 ring-slate-900 ring-offset-1 dark:ring-white' : ''
                       }`}
                       style={{
-                        background: `linear-gradient(to right, ${heatLevelColors(level, colorMode, colorblindSafe).join(', ')})`,
+                        background: `linear-gradient(to right, ${heatLevelColors(levelMetric, level, colorMode, colorblindSafe).join(', ')})`,
                       }}
                       aria-hidden="true"
                     />
@@ -232,10 +230,10 @@ export const LegendHUD: React.FC = () => {
                         active ? 'font-extrabold' : 'font-bold'
                       }`}
                     >
-                      {level.label}
+                      {level.shortLabel}
                     </div>
                     <div className="font-mono-num text-[11px] leading-tight text-[var(--hc-text-muted)]">
-                      {formatHeatLevelRange(level, tempUnit, true)}
+                      {formatLevelRange(levelMetric, level, tempUnit, true)}
                     </div>
                   </li>
                 );
@@ -296,52 +294,25 @@ export const LegendHUD: React.FC = () => {
           </div>
         )}
 
-        {!isLevels && !isGround && (
+        {!levelMetric && !isGround && (
           <>
             <div className="mt-1 flex items-start justify-between gap-2">
               <p className="m-0 text-xs leading-snug text-[var(--hc-text-muted)]">{COPY.legend.expertNote}</p>
               <button
-                id="hc-stress-key-toggle"
+                id="hc-scale-info-toggle"
                 type="button"
-                aria-expanded={stressKeyOpen}
-                onClick={() => setStressKeyOpen((o) => !o)}
+                aria-expanded={scaleOpen}
+                onClick={() => setScaleOpen((o) => !o)}
                 className={`flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 ${focusRing}`}
               >
-                <span>{stressKeyOpen ? COPY.legend.expertInfoClose : COPY.legend.expertInfoOpen}</span>
-                {stressKeyOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+                <span>{scaleOpen ? COPY.legend.expertInfoClose : COPY.legend.expertInfoOpen}</span>
+                {scaleOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
               </button>
             </div>
-            {stressKeyOpen && (
-              <div className="hc-subtle-box hc-scrollbar mt-1 max-h-40 overflow-y-auto rounded-xl p-2 text-xs">
-                {activeMetric === 'utci' ? (
-                  <div className="space-y-1">
-                    {[...UTCI_STRESS_CATEGORIES].reverse().map((cat) => (
-                      <div key={cat.id} className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="inline-block h-3 w-3 shrink-0 rounded-sm border border-black/25"
-                            style={{ backgroundColor: cat.hex }}
-                          />
-                          <span className="font-medium">{cat.label}</span>
-                        </div>
-                        <span className="font-mono-num">
-                          {!Number.isFinite(cat.minC)
-                            ? `< ${formatMetricTick(cat.maxC, tempUnit, 'utci')}`
-                            : !Number.isFinite(cat.maxC)
-                            ? `> ${formatMetricTick(cat.minC, tempUnit, 'utci')}`
-                            : `${formatMetricTick(cat.minC, tempUnit, 'utci')}..${formatMetricTick(
-                                cat.maxC,
-                                tempUnit,
-                                'utci'
-                              )}`}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="m-0 leading-relaxed">{METRIC_METADATA[activeMetric].description}</p>
-                )}
-              </div>
+            {scaleOpen && (
+              <p className="hc-subtle-box m-0 mt-1 rounded-xl p-2 text-xs leading-relaxed">
+                {METRIC_METADATA[activeMetric].description}
+              </p>
             )}
             {METRIC_METADATA[activeMetric].disclaimer && (
               <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1.5 text-xs text-amber-950 dark:text-amber-100">
@@ -376,17 +347,29 @@ export const LegendHUD: React.FC = () => {
             id="hc-legend-more"
             className="hc-subtle-box hc-scrollbar mt-2 max-h-[34vh] space-y-2 overflow-y-auto rounded-xl p-2.5 text-xs leading-relaxed"
           >
-            {isLevels && (
-              <ul className="m-0 list-none space-y-1 p-0">
-                {HEAT_INDEX_LEVELS.map((level) => (
-                  <li key={level.id}>
-                    <strong>{level.label}</strong> ({formatHeatLevelRange(level, tempUnit)}): {level.guidance}
-                  </li>
-                ))}
-              </ul>
+            {!isGround && reading && (
+              <p id="hc-airport-reading" className="m-0 font-semibold">
+                {COPY.airport(
+                  formatHour(reading.utcMs, 121),
+                  formatTemp(reading.airC, tempUnit, 0),
+                  `${Math.round(reading.rhPct)}%`,
+                  formatWind(reading.windMs, windUnit)
+                )}
+              </p>
             )}
-            {isLevels && <p className="m-0">{COPY.legend.levelsSource}</p>}
-            {isLevels && <FeelsLikeList id="hc-legend-objects" tempUnit={tempUnit} />}
+            {levelMetric && (
+              <>
+                <ul id="hc-legend-levels" className="m-0 list-none space-y-1 p-0">
+                  {levelsOf(levelMetric).map((level) => (
+                    <li key={level.id}>
+                      <strong>{level.label}</strong> ({formatLevelRange(levelMetric, level, tempUnit)}): {level.guidance}
+                    </li>
+                  ))}
+                </ul>
+                <p className="m-0">{COPY.legend.levelsSource[levelMetric]}</p>
+              </>
+            )}
+            {usual && <p className="m-0">{COPY.usualNote}</p>}
             {!isGround && fineStatus === 'ready' && (
               <p className="m-0 md:hidden">{COPY.legend.neighbourhoodEstimate}</p>
             )}

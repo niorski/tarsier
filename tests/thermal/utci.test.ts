@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { computeUTCI } from '../../src/thermal/utci';
 import goldenVectors from './fixtures/utci_golden.json';
 
+/** The published names of the ten classes, coldest first; the app words them more simply */
+const CLASS_IDS = [
+  'extreme cold stress', 'very strong cold stress', 'strong cold stress', 'moderate cold stress', 'slight cold stress',
+  'no thermal stress', 'moderate heat stress', 'strong heat stress', 'very strong heat stress', 'extreme heat stress',
+];
+
 describe('Bröde (2012) UTCI polynomial & clamping validation', () => {
   it('matches all 24 pythermalcomfort reference vectors within ±0.05 °C', () => {
     for (const v of goldenVectors) {
@@ -10,7 +16,7 @@ describe('Bröde (2012) UTCI polynomial & clamping validation', () => {
       expect(diff, `${v.name}: got ${res.utciC}, expected ${v.expected_utci}`).toBeLessThanOrEqual(
         0.05
       );
-      expect(res.category.label.toLowerCase()).toBe(v.stress_category.toLowerCase());
+      expect(res.category.id).toBe(CLASS_IDS.indexOf(v.stress_category.toLowerCase()) - 5);
     }
   });
 

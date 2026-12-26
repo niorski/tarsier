@@ -2,9 +2,11 @@ import React, { useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 import { useMapStore } from '../store/useMapStore';
 import { scalarColor } from '../thermal/colormaps';
-import { classifyHeatIndex, comparisonFor, scalarMetadata } from '../thermal/constants';
-import { formatHeatIndex, formatTemp } from '../utils/format';
+import { scalarMetadata } from '../thermal/constants';
+import { isLevelMetric, levelAt } from '../thermal/levels';
+import { formatFeels, formatTemp } from '../utils/format';
 import { COPY } from './copy';
+import { otherExposure } from './sunShade';
 
 /** The value at a tapped spot, with a button to pin it. Goes away when the map moves. */
 export const MapPeek: React.FC = () => {
@@ -16,6 +18,7 @@ export const MapPeek: React.FC = () => {
   const tempUnit = useMapStore((s) => s.tempUnit);
   const colorMode = useMapStore((s) => s.colorMode);
   const colorblindSafe = useMapStore((s) => s.colorblindSafe);
+  const exposureMode = useMapStore((s) => s.exposureMode);
 
   const isOpen = peek !== null;
   useEffect(() => {
@@ -31,19 +34,26 @@ export const MapPeek: React.FC = () => {
 
   const isGround = mapView === 'surface_heat';
   const metric = isGround ? 'surface_heat' : activeMetric;
-  const isLevels = metric === 'heat_index';
+  const levelMetric = isLevelMetric(metric) ? metric : null;
   const meta = scalarMetadata(metric);
   const value = peek.readout && Number.isFinite(peek.readout.value) ? peek.readout.value : null;
-  const level = isLevels && value !== null ? classifyHeatIndex(value) : null;
-  const comparison = isLevels && value !== null ? comparisonFor(value) : null;
-  const label = isGround ? COPY.ground.title : isLevels ? COPY.layers.feelsLike : meta.shortName;
+  const level = levelMetric && value !== null ? levelAt(levelMetric, value) : null;
+  const other = metric === 'utci' && peek.readout ? otherExposure(peek.readout, exposureMode) : null;
+  const usual = metric === 'utci' ? peek.readout?.versusUsual : null;
+  const label = isGround
+    ? COPY.ground.title
+    : metric === 'utci'
+    ? other
+      ? COPY.card.feelsWhere[exposureMode]
+      : COPY.card.feelsLabel
+    : meta.shortName;
   const text =
     value === null
       ? COPY.pin.noValue
       : isGround
       ? `${Math.round(value)}%`
-      : isLevels
-      ? formatHeatIndex(value, tempUnit)
+      : levelMetric
+      ? formatFeels(levelMetric, value, tempUnit)
       : formatTemp(value, tempUnit, 1, Boolean(meta.isDelta));
 
   const width = 256;
@@ -98,9 +108,15 @@ export const MapPeek: React.FC = () => {
        {level && (
          <div className="mt-1 border-t border-black/10 pt-1 pr-1 pb-0.5 text-xs leading-snug dark:border-white/15">
            <p className="m-0">{level.guidance}</p>
-           {comparison && (
-             <p id="hc-peek-comparison" className="m-0 mt-0.5 text-[var(--hc-text-muted)] italic">
-               {COPY.card.comparison(comparison)}
+           {other && (
+             <p id="hc-peek-other" className="m-0 mt-0.5">
+               {COPY.card.otherExposure[exposureMode]}: <strong>{formatFeels('utci', other.valueC, tempUnit)}</strong>,{' '}
+               {other.level.label.toLowerCase()}.
+             </p>
+           )}
+           {usual && (
+             <p id="hc-peek-usual" className="m-0 mt-0.5 text-[var(--hc-text-muted)]">
+               {COPY.usual[usual]}
              </p>
            )}
          </div>

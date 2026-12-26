@@ -1,4 +1,5 @@
-import { classifyHeatIndex, METRIC_METADATA } from '../thermal/constants';
+import { METRIC_METADATA } from '../thermal/constants';
+import { levelAt, type HeatLevel, type LevelMetric } from '../thermal/levels';
 import type { MetricId, TemperatureUnit, WindUnit } from '../thermal/types';
 
 export function convertTempFromC(valC: number, unit: TemperatureUnit): number {
@@ -100,9 +101,9 @@ export function formatDay(utcMs: number, lng: number): { weekday: string; date: 
   return { weekday: part({ weekday: 'short' }), date: part({ month: 'short', day: 'numeric' }), dateNumber: local.getUTCDate() };
 }
 
-/** Margin of error in whole degrees, e.g. "±5°C" */
+/** Margin of error rounded up to half a degree, so that it never promises more than was measured: "±2.5°C" */
 export function formatMargin(marginC: number, unit: TemperatureUnit): string {
-  return `±${Math.round(convertDeltaTempFromC(marginC, unit))}°${unit}`;
+  return `±${Math.ceil(convertDeltaTempFromC(marginC, unit) * 2 - 0.01) / 2}°${unit}`;
 }
 
 /** Local clock time in words, such as "7 AM". */
@@ -114,33 +115,41 @@ export function formatHour(utcMs: number, lng: number): string {
   return `${h12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''} ${h24 < 12 ? 'AM' : 'PM'}`;
 }
 
-/** Lowest and highest whole degree of a level in the chosen unit. Neighbouring levels never leave a gap. */
-function levelWholeDegrees(level: { minC: number; maxC: number }, unit: TemperatureUnit): [number, number] {
-  const edge = (c: number) => (Number.isFinite(c) ? Math.round(convertTempFromC(c, unit)) : c);
-  return [edge(level.minC), edge(level.maxC) - 1];
-}
-
 /**
- * Whole-degree range of a PAGASA heat index level in the chosen unit, e.g. "33–41°C",
- * "91–106°F", "below 27°C", "52°C and above".
+ * Whole-degree range of a level in the chosen unit. UTCI classes share their borders ("26–32°C",
+ * "32–38°C"); PAGASA publishes whole degrees that do not overlap ("33–41°C", "42–51°C").
  */
-export function formatHeatLevelRange(
-  level: { minC: number; maxC: number },
+export function formatLevelRange(
+  metric: LevelMetric,
+  level: Pick<HeatLevel, 'minC' | 'maxC'>,
   unit: TemperatureUnit,
-  /** Short form for tight spaces: "52°C+" instead of "52°C and above" */
+  /** Short form for tight spaces: "≤26°C" and "46°C+" instead of "up to 26°C" and "46°C and above" */
   compact = false
 ): string {
-  const [lo, hi] = levelWholeDegrees(level, unit);
-  if (!Number.isFinite(lo)) return `below ${hi + 1}°${unit}`;
+  const [lo, hi] = levelWholeDegrees(metric, level, unit);
+  // The first level in the key also stands for anything cooler
+  if (!Number.isFinite(lo) || level.minC === 9) {
+    if (metric === 'heat_index') return `below ${hi + 1}°${unit}`;
+    return compact ? `≤${hi}°${unit}` : `up to ${hi}°${unit}`;
+  }
   if (!Number.isFinite(hi)) return compact ? `${lo}°${unit}+` : `${lo}°${unit} and above`;
   return `${lo}–${hi}°${unit}`;
 }
 
-/** Whole-degree heat index that always falls inside the range printed for its own level. */
-export function formatHeatIndex(valueC: number, unit: TemperatureUnit): string {
-  const level = classifyHeatIndex(valueC);
+function levelWholeDegrees(
+  metric: LevelMetric,
+  level: Pick<HeatLevel, 'minC' | 'maxC'>,
+  unit: TemperatureUnit
+): [number, number] {
+  const edge = (c: number) => (Number.isFinite(c) ? Math.round(convertTempFromC(c, unit)) : c);
+  return [edge(level.minC), edge(level.maxC) - (metric === 'heat_index' ? 1 : 0)];
+}
+
+/** Whole degrees that always fall inside the range printed for the value's own level. */
+export function formatFeels(metric: LevelMetric, valueC: number, unit: TemperatureUnit): string {
+  const level = levelAt(metric, valueC);
   if (!level) return '—';
-  const [lo, hi] = levelWholeDegrees(level, unit);
+  const [lo, hi] = levelWholeDegrees(metric, level, unit);
   return `${Math.max(lo, Math.min(hi, Math.round(convertTempFromC(valueC, unit))))}°${unit}`;
 }
 

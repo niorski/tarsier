@@ -1,10 +1,13 @@
 /**
  * Every new piece of user-facing text for the three levels of detail lives here, so a Filipino
- * version can be added later by swapping this one file. Plain, short English: no UTCI, MRT,
- * UHI or NWP on the first two levels.
+ * version can be added later by swapping this one file. Plain, short English: UTCI is named once, in
+ * the key; no MRT, UHI or NWP on the first two levels.
  */
 import type { GreenSpaceKind } from '../map/BasemapAdapter';
 import type { FineReasonCode } from '../thermal/fineTypes';
+import type { LevelMetric } from '../thermal/levels';
+import type { ExposureMode } from '../thermal/types';
+import type { VersusUsual } from '../thermal/usual';
 
 export const COPY = {
   /** Shown on the map whenever 3D trees are */
@@ -13,7 +16,7 @@ export const COPY = {
     groupLabel: 'What the map shows',
     feelsLike: 'Feels like',
     groundHeat: 'Ground heat',
-    feelsLikeHint: 'How hot it feels to a person in the shade, with heat and humidity',
+    feelsLikeHint: 'How hot it feels to a person, from heat, humidity, wind and sun',
     groundHeatHint: 'How hot the ground and roofs get, seen by satellite',
   },
   units: {
@@ -21,15 +24,21 @@ export const COPY = {
   },
   legend: {
     ariaLabel: 'Map key',
-    feelsLikeTitle: 'How hot it feels',
-    feelsLikeSubtitle: 'Heat index, in the shade',
-    levelsAriaLabel: 'Heat levels from comfortable to extreme danger',
-    levelsSource: 'Levels follow PAGASA ranges. Tarsier is not an official PAGASA product.',
+    levelsTitle: { utci: 'How hot it feels', heat_index: 'Heat index' } satisfies Record<LevelMetric, string>,
+    levelsSubtitle: (metric: LevelMetric, exposure: ExposureMode) =>
+      metric === 'heat_index'
+        ? 'Heat and humidity only, in the shade'
+        : `UTCI heat stress, ${exposure === 'shade' ? 'in the shade' : 'in direct sun'}`,
+    levelsAriaLabel: 'Heat levels from the coolest to the hottest',
+    levelsSource: {
+      utci: 'These are the standard heat stress classes of UTCI, which counts air temperature, humidity, wind and sun. Blue colours, far from Metro Manila, mean cold stress.',
+      heat_index: 'Levels follow PAGASA ranges. Tarsier is not an official PAGASA product.',
+    } satisfies Record<LevelMetric, string>,
     neighbourhoodEstimate: 'Neighbourhood detail is an estimate from buildings, trees and water.',
     moreInfo: 'More about this key',
     lessInfo: 'Hide extra details',
     expertTitle: 'Expert view',
-    expertNote: 'This is an expert measurement. Switch back to "Feels like" for the simple heat levels.',
+    expertNote: 'This is an expert measurement. For how hot it feels, choose "Feels like (UTCI)" under Options.',
     expertInfoOpen: 'Show scale details',
     expertInfoClose: 'Hide scale details',
     hatchKey: 'Grey cross-hatch: next to missing data or outside what the formula can handle. Treat those values as unreliable.',
@@ -80,7 +89,10 @@ export const COPY = {
     noData: 'No forecast for this place right now.',
     otherDay: 'Other day',
     margin: (margin: string) => `Margin of error on this day: ${margin}.`,
-    note: 'This is the heat in the shade only. Direct sun feels hotter, and rain is not checked.',
+    note: (exposure: ExposureMode) =>
+      exposure === 'shade'
+        ? 'This is how it feels in the shade. Direct sun feels hotter, and rain is not checked.'
+        : 'This is how it feels in direct sun. Shade feels cooler, and rain is not checked.',
   },
   calendar: {
     button: 'Plan ahead: two-week calendar',
@@ -104,14 +116,30 @@ export const COPY = {
       '± is the margin of error: 8 of 10 past Metro Manila forecasts were within it. The misses went both ways, hotter and cooler.',
     noMargin: 'The margin of error has only been checked for Metro Manila.',
   },
-  /** The line in the key: one spot of the map in everyday words */
+  /** The line in the key: one spot of the map in words */
   keySpot: {
     middle: 'Centre',
     pointer: 'Here',
-    text: (temp: string, object: string) => `${temp}, feels like ${object}`,
-    listTitle: 'What each temperature feels like',
-    listNote: 'Everyday comparisons to help you picture the heat, not measurements.',
+    text: (temp: string, level: string) => `${temp}, ${level.toLowerCase()}.`,
   },
+  /** Compared with weather station readings of 2016 to 2025 at the same time of year and day */
+  usual: {
+    much_cooler: 'Much cooler than usual for this date and hour.',
+    cooler: 'Cooler than usual for this date and hour.',
+    usual: 'About usual for this date and hour.',
+    warmer: 'Warmer than usual for this date and hour.',
+    much_warmer: 'Much warmer than usual for this date and hour.',
+  } satisfies Record<VersusUsual, string>,
+  usualShort: {
+    much_cooler: 'Much cooler than usual.',
+    cooler: 'Cooler than usual.',
+    usual: 'About usual.',
+    warmer: 'Warmer than usual.',
+    much_warmer: 'Much warmer than usual.',
+  } satisfies Record<VersusUsual, string>,
+  usualNote: '"Usual" is what Metro Manila weather stations measured at this time of year and day, 2016 to 2025.',
+  airport: (hour: string, temp: string, humidity: string, wind: string) =>
+    `Measured at Manila airport at ${hour}: ${temp}, humidity ${humidity}, wind ${wind}.`,
   status: {
     loading: 'Loading neighbourhood detail…',
     error: 'Neighbourhood detail could not load. Showing the regional forecast.',
@@ -137,9 +165,9 @@ export const COPY = {
     done: 'Done',
     sectionMap: 'Map',
     sectionLook: 'Colours and overlays',
-    sectionExpertMeasures: 'Other measurements (expert)',
-    sectionExpertNote: 'These are for people who know the measurements. Picking one switches the map to that measurement.',
-    sectionHeatModel: 'Heat island and exposure',
+    sectionExpertMeasures: 'What the colours show',
+    sectionExpertNote: 'The map normally shows UTCI: how hot it feels. The others are for people who know the measurements.',
+    sectionHeatModel: 'Sun or shade, and heat island',
     sectionForecast: 'Forecast range',
     sectionMore: 'More',
     outlines: 'City outlines',
@@ -148,7 +176,7 @@ export const COPY = {
     hatch: 'Hatching where data is unreliable',
     colorblind: 'Colour-blind friendly colours',
     heatIsland: 'Heat island effect',
-    exposure: 'Exposure',
+    exposure: 'Show how it feels',
     exposureSun: 'In the sun',
     exposureShade: 'In the shade',
     gradient: 'Smooth colours',
@@ -185,7 +213,7 @@ export const COPY = {
     readoutLabel: 'Heat at the spot you tapped',
     noValue: 'No data here',
   },
-  /** Everyday comparisons and the list of green spaces */
+  /** The list of green spaces */
   greenSpaces: {
     kinds: {
       park: 'Park',
@@ -215,7 +243,7 @@ export const COPY = {
       map: { id: 'about-map', short: 'The map', title: 'What the map shows' },
       levels: { id: 'about-levels', short: 'Heat levels', title: 'How to read it' },
       best: { id: 'about-best', short: 'Best time', title: 'Finding the best time for an activity' },
-      two: { id: 'about-two', short: 'Heat index or UTCI', title: 'Heat index and UTCI: two ways to say how it feels' },
+      two: { id: 'about-two', short: 'UTCI or heat index', title: 'UTCI and heat index: two ways to say how it feels' },
       utci: { id: 'about-utci', short: 'How UTCI works', title: 'How UTCI is worked out' },
       layers: { id: 'about-layers', short: 'Two layers', title: 'Two layers' },
       sources: { id: 'about-sources', short: 'Sources', title: 'Where the data comes from' },
@@ -225,16 +253,16 @@ export const COPY = {
   card: {
     ariaLabel: 'Details for the pinned place',
     close: 'Close',
-    heatIndexLabel: 'Feels like',
-    /** Everyday object for a heat index value: always worded as a feeling */
-    comparison: (object: string) => `Feels like ${object}.`,
+    feelsLabel: 'Feels like',
+    feelsWhere: { shade: 'Feels like, in the shade', sun: 'Feels like, in direct sun' } satisfies Record<ExposureMode, string>,
     groundNote: 'Ground and roof temperature, not what you feel.',
     groundRank: (pct: number) => `Ground and roofs here are hotter than ${pct}% of Metro Manila`,
     groundNoData: 'No satellite reading here',
     noValue: 'No data for this time',
-    sunShade: 'Sun and shade',
-    shadeCooler: (delta: string) => `Shade feels about ${delta} cooler.`,
-    shadeSame: 'Shade makes little difference right now.',
+    /** The exposure the big number does not show */
+    otherExposure: { shade: 'In direct sun', sun: 'In the shade' } satisfies Record<ExposureMode, string>,
+    noSun: 'No sun at this hour, so sun and shade feel the same.',
+    buildingShade: 'A building blocks the sun here at this hour.',
     bestTime: 'Best time to be outside',
     worstTime: 'Hottest time',
     whyHotter: 'Why is it hotter here?',
@@ -278,7 +306,7 @@ export const COPY = {
   },
   compare: {
     title: 'Compare places',
-    intro: 'Up to 3 places, over the whole forecast range. Values are how hot it feels (heat index).',
+    intro: 'Up to 3 places, over the whole forecast range. Values are how hot it feels (UTCI).',
     empty: 'Pin a place on the map, open its details and choose "Save to compare".',
     place: 'Place',
     hottest: 'Hottest',
@@ -294,7 +322,7 @@ export const COPY = {
     likelyOff: (pct: number) => `About ${pct}% chance this is off by more than 2°C (rough guess)`,
     estimate: 'Neighbourhood detail is an estimate, not a measurement.',
     heatIslandOff: 'Heat island effect switched off.',
-    inShade: 'Calculated for the shade.',
+    exposure: { shade: 'Calculated for the shade.', sun: 'Calculated for direct sun.' } satisfies Record<ExposureMode, string>,
     credits:
       '© OpenStreetMap contributors, OpenFreeMap, Overture Maps, CARTO, Esri · Trees: Meta and WRI canopy heights (CC BY 4.0), imagery © 2016 Vantor · Weather: Open-Meteo, ECMWF (CC BY 4.0) · ESA WorldCover 2021 · Landsat 8, USGS/NASA · Tarsier is not an official PAGASA product',
   },

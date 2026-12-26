@@ -44,7 +44,7 @@ export function computeGoingOutAdvice(
   if (!safeCurrent || timeline.length === 0) {
     return {
       bestUtcMs: null,
-      bestHeatIndexC: NaN,
+      bestUtciC: NaN,
       hottestUtcMs: null,
       walkRating: 'Ideal',
       runRating: 'Ideal',
@@ -62,16 +62,17 @@ export function computeGoingOutAdvice(
   const sunShade = safeCurrent.utciSunC - safeCurrent.utciShadeC;
   const sunVsShadeDeltaC = Number.isFinite(sunShade) ? sunShade : 0;
 
-  // Same rule as the "best time" search: the coolest heat index among hours people are up
+  // Same rule as the "best time" search: the coolest among the hours people are up
   const waking = scan.filter((p) => {
     const h = localHour(p.utcMs, lng);
     return h >= WAKING_FROM_H && h <= WAKING_TO_H;
   });
-  const best = rankCoolest(waking.length > 0 ? waking : scan)[0] ?? null;
+  const best =
+    rankCoolest((waking.length > 0 ? waking : scan).map((p) => ({ utcMs: p.utcMs, feelsC: p.utciC })))[0] ?? null;
   let hottest: HourlyThermalPoint | null = null;
 
   for (const p of scan) {
-    if (Number.isFinite(p.heatIndexC) && (!hottest || p.heatIndexC > hottest.heatIndexC)) hottest = p;
+    if (Number.isFinite(p.utciC) && (!hottest || p.utciC > hottest.utciC)) hottest = p;
   }
 
   const cat = classifyUTCI(safeCurrent.utciC);
@@ -79,20 +80,20 @@ export function computeGoingOutAdvice(
   const runRating = rateRun(safeCurrent.utciC);
   const commuteRating = rateCommute(safeCurrent.utciC);
 
-  let headline = `${cat.shortLabel} at selected hour`;
+  let headline = `${cat.label} at this hour`;
   if (walkRating === 'Ideal') {
-    headline = 'Comfortable outdoor conditions now';
+    headline = 'Comfortable outdoors at this hour';
   } else if (safeCurrent.utciC > 38) {
-    headline = 'High outdoor heat strain — shift plans cooler';
+    headline = 'Very hot: move plans to a cooler hour';
   } else if (safeCurrent.utciC < 0) {
-    headline = 'Cold outdoor strain — bundle against wind';
+    headline = 'Cold: dress against the wind';
   }
 
   let tip = cat.guidance;
   if (sunVsShadeDeltaC >= 3.5 && safeCurrent.utciC > 28) {
-    tip = `${cat.guidance} Seeking building/tree shade cuts feels-like stress by ${sunVsShadeDeltaC.toFixed(1)} °C right now.`;
+    tip = `${cat.guidance} Shade feels ${sunVsShadeDeltaC.toFixed(1)} °C cooler than direct sun.`;
   } else if (safeCurrent.dewPointC >= 22) {
-    tip = `${cat.guidance} High dew point (${safeCurrent.dewPointC.toFixed(1)} °C) slows sweat cooling—hydrate proactively.`;
+    tip = `${cat.guidance} The air is humid (dew point ${safeCurrent.dewPointC.toFixed(1)} °C), so sweat dries slowly.`;
   }
 
   const reliabilityNote =
@@ -102,7 +103,7 @@ export function computeGoingOutAdvice(
 
   return {
     bestUtcMs: best?.utcMs ?? null,
-    bestHeatIndexC: best?.heatIndexC ?? NaN,
+    bestUtciC: best?.feelsC ?? NaN,
     hottestUtcMs: hottest?.utcMs ?? null,
     walkRating,
     runRating,
