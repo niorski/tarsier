@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockOpenMeteo } from "./helpers/openMeteoMock";
+import { settled } from "./helpers/settled";
 
 const START = "/#lat=14.5995&lng=120.9842&z=11.0";
 
@@ -22,7 +23,7 @@ async function loadMap(page: Page, hash = START) {
     .poll(() => counters.forecastOk, { timeout: 18_000 })
     .toBeGreaterThanOrEqual(1);
   await expect(page.getByText("Syncing…")).toHaveCount(0, { timeout: 12_000 });
-  await page.waitForTimeout(500);
+  await settled(page);
   return { pageErrors, requestCount: () => forecastRequests };
 }
 

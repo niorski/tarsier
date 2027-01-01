@@ -2,11 +2,12 @@ import { expect, type Page } from '@playwright/test';
 
 /**
  * The key's number changes, and the key changes size, while the forecast and neighbourhood detail load.
- * Waits until it has shown a number and kept its words and its place for two seconds.
+ * Waits until the forecast is in and the key has kept its words and its place for two seconds.
  */
 export async function settled(page: Page): Promise<void> {
   const key = page.locator('#hc-legend-hud');
-  await expect(key).toContainText(/\d°/, { timeout: 15_000 });
+  // The address gains the hour once the forecast has loaded
+  await expect(page).toHaveURL(/[&]t=/, { timeout: 15_000 });
   let last = '';
   let since = Date.now();
   await expect

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const START = '/#lat=14.5995&lng=120.9842&z=12.0';
 /** Local time is fixed so that "today" always has hours left */
@@ -16,7 +17,7 @@ async function open(page: Page, manilaHour = 10) {
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('#hc-key-spot')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('#hc-fine-status')).toHaveAttribute('data-status', 'ready', { timeout: 15_000 });
-  await page.waitForTimeout(800);
+  await settled(page);
   return counters;
 }
 async function choose(page: Page, text: string, id: string) {

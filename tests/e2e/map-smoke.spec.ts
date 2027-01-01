@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settled } from './helpers/settled';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
 
 test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fetches, uncertainty scaling & inspector/compare flows', async ({
@@ -37,7 +38,7 @@ test('Tarsier renders 2D/3D thermal map, legend needle, zero duplicate layer fet
   // Wait deterministically for initial weather grid fetch response & Web Worker completion
   await expect.poll(() => forecastResponseCount, { timeout: 18_000 }).toBeGreaterThanOrEqual(1);
   await expect(page.getByText('Syncing…')).toHaveCount(0, { timeout: 12_000 });
-  await page.waitForTimeout(400);
+  await settled(page);
   const initialForecastCount = forecastRequestCount;
 
   // Switch across multiple metrics — MUST trigger zero additional weather API fetches

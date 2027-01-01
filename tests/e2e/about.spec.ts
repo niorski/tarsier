@@ -10,6 +10,7 @@ async function open(page: Page, width: number, height: number, hash = VIEW) {
   await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 20_000 });
+  await settled(page);
 }
 
 const modal = (page: Page) => page.locator('#hc-about-modal');
@@ -85,7 +86,6 @@ for (const [width, height] of [
 ] as const) {
   test(`phone button works and the bottom rows do not overlap at ${width}px`, async ({ page }) => {
     await open(page, width, height);
-    await settled(page);
     const about = page.locator('#hc-about-phone-btn');
     await expect(page.locator('#hc-about-header-btn')).toBeHidden();
 
@@ -138,8 +138,6 @@ test('map shortcuts rest while the page is open', async ({ page }) => {
   await open(page, 1280, 800);
   await page.click('#hc-about-header-btn');
   await expect(modal(page)).toBeVisible();
-  // The address gains the hour once the forecast has loaded
-  await expect(page).toHaveURL(/[&]t=/);
   const url = page.url();
   await modal(page).getByRole('heading', { name: 'How UTCI is worked out' }).click();
   for (const key of ['Space', 'u', '3']) await page.keyboard.press(key);
