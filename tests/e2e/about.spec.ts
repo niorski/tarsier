@@ -136,6 +136,8 @@ test('map shortcuts rest while the page is open', async ({ page }) => {
   await open(page, 1280, 800);
   await page.click('#hc-about-header-btn');
   await expect(modal(page)).toBeVisible();
+  // The address gains the hour once the forecast has loaded
+  await expect(page).toHaveURL(/[&]t=/);
   const url = page.url();
   await modal(page).getByRole('heading', { name: 'How UTCI is worked out' }).click();
   for (const key of ['Space', 'u', '3']) await page.keyboard.press(key);

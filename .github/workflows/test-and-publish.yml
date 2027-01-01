@@ -48,7 +48,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run test:e2e -- --trace off --shard=${{ matrix.part }}/4
+      # One browser at a time: the map is drawn without a graphics card here, which is heavy
+      - run: npm run test:e2e -- --trace off --workers=1 --reporter=list --shard=${{ matrix.part }}/4
+      - name: Keep pictures of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-browser-tests-${{ matrix.part }}
+          path: test-results
+          retention-days: 7
 
   publish:
     name: Publish the app
