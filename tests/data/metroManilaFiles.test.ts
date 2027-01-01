@@ -132,16 +132,20 @@ describe('Metro Manila data files', () => {
   it('keep land fractions in range with impervious at least building', () => {
     const max = LAND_FRACTION_SCALE;
     let buildings = 0;
+    // Count the bad cells and check once: an expect per cell is too slow for 130,000 cells
+    const bad = { building: 0, impervious: 0, vegetation: 0, water: 0, imperviousBelowBuilding: 0, height: 0 };
     for (let i = 0; i < land.building.length; i++) {
-      expect(land.building[i]!).toBeLessThanOrEqual(max);
-      expect(land.impervious[i]!).toBeLessThanOrEqual(max);
-      expect(land.vegetation[i]!).toBeLessThanOrEqual(max);
-      expect(land.water[i]!).toBeLessThanOrEqual(max);
-      expect(land.impervious[i]!).toBeGreaterThanOrEqual(land.building[i]!);
+      const building = land.building[i]!;
+      if (!(building <= max)) bad.building++;
+      if (!(land.impervious[i]! <= max)) bad.impervious++;
+      if (!(land.vegetation[i]! <= max)) bad.vegetation++;
+      if (!(land.water[i]! <= max)) bad.water++;
+      if (!(land.impervious[i]! >= building)) bad.imperviousBelowBuilding++;
       // Heights exist exactly where buildings do
-      expect(land.heightM[i]! > 0).toBe(land.building[i]! > 0);
-      if (land.building[i]! > 0) buildings++;
+      if (land.heightM[i]! > 0 !== building > 0) bad.height++;
+      if (building > 0) buildings++;
     }
+    expect(bad).toEqual({ building: 0, impervious: 0, vegetation: 0, water: 0, imperviousBelowBuilding: 0, height: 0 });
     expect(buildings).toBeGreaterThan(land.building.length * 0.2);
     // Fractions should not add up to much more than 1 on average
     let over = 0;
