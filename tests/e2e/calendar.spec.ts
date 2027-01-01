@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const at = (manilaHour: number) => {
   const d = new Date();
@@ -12,7 +13,7 @@ async function open(page: Page, view = 'lat=14.5995&lng=120.9842&z=12.0') {
   await page.goto(`/#${view}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('#hc-key-spot')).toBeVisible({ timeout: 15_000 });
-  await page.waitForTimeout(800);
+  await settled(page);
   return counters;
 }
 /** Open-Meteo's own words: an hourly limit is not worth waiting for, so the app gives up at once */

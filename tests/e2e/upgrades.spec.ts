@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settled } from './helpers/settled';
 import { buildMockForecastResponse } from './helpers/openMeteoMock';
 
 test('resize invariance, seamless zoom-out backdrop, natural features toggle, and About modal work reliably', async ({
@@ -35,7 +36,7 @@ test('resize invariance, seamless zoom-out backdrop, natural features toggle, an
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => forecastOkCount, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   await expect(page.getByText('Syncing…')).toHaveCount(0, { timeout: 12_000 });
-  await page.waitForTimeout(450);
+  await settled(page);
 
   // Measure center hover readout before resizing
   const boxBefore = await page.locator('#hc-map-canvas').boundingBox();

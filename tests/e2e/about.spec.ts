@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const VIEW = '#lat=14.5995&lng=120.9842&z=11.0';
 
@@ -9,6 +10,7 @@ async function open(page: Page, width: number, height: number, hash = VIEW) {
   await page.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 20_000 });
+  await settled(page);
 }
 
 const modal = (page: Page) => page.locator('#hc-about-modal');

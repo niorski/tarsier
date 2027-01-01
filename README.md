@@ -50,6 +50,8 @@ npm run build       # production build
 npm run test:e2e    # browser tests (simulated weather)
 ```
 
+GitHub runs these checks on every pull request and on `main`. When they all pass on `main`, it publishes the app to the live site (`.github/workflows/test-and-publish.yml`).
+
 Rules for contributors are in [AGENTS.md](AGENTS.md).
 
 ## Sources

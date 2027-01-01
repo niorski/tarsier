@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { levelsOf } from '../../src/thermal/levels';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const START = '/#lat=14.5995&lng=120.9842&z=11.0';
 /** Local time is fixed: sun and shade only differ by day */
@@ -11,10 +12,11 @@ const at = (manilaHour: number) => {
 const USUAL = /(Much cooler|Cooler|About|Much warmer|Warmer)( than)? usual/;
 const degrees = (text: string) => Number(text.match(/(\d+)°/)![1]);
 
-async function open(page: Page) {
+async function open(page: Page, hasForecast = true) {
   await page.goto(START, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#hc-map-canvas canvas')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Loading basemap…')).toHaveCount(0, { timeout: 15_000 });
+  if (hasForecast) await settled(page);
 }
 
 async function tapMiddle(page: Page) {
@@ -136,7 +138,7 @@ test('the latest airport reading is in the key while it is fresh', async ({ page
 
 test('"Pin here" is hidden where there is no value', async ({ page }) => {
   await page.route('**/*open-meteo.com/**', (route) => route.fulfill({ status: 500, body: 'down' }));
-  await open(page);
+  await open(page, false);
   await expect(async () => {
     await tapMiddle(page);
     await expect(page.locator('#hc-peek-value')).toHaveText('No data here', { timeout: 1000 });
