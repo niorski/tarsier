@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const VIEW = '#lat=14.5995&lng=120.9842&z=11.0';
 
@@ -84,6 +85,7 @@ for (const [width, height] of [
 ] as const) {
   test(`phone button works and the bottom rows do not overlap at ${width}px`, async ({ page }) => {
     await open(page, width, height);
+    await settled(page);
     const about = page.locator('#hc-about-phone-btn');
     await expect(page.locator('#hc-about-header-btn')).toBeHidden();
 

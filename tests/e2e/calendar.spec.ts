@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockOpenMeteo } from './helpers/openMeteoMock';
+import { settled } from './helpers/settled';
 
 const at = (manilaHour: number) => {
   const d = new Date();
@@ -14,19 +15,6 @@ async function open(page: Page, view = 'lat=14.5995&lng=120.9842&z=12.0') {
   await expect(page.locator('#hc-key-spot')).toBeVisible({ timeout: 15_000 });
   await settled(page);
   return counters;
-}
-/** The number at the centre changes while the forecast and neighbourhood detail load. Wait until it has stopped. */
-async function settled(page: Page) {
-  const label = page.locator('#hc-key-spot');
-  let last = '';
-  let since = Date.now();
-  await expect
-    .poll(async () => {
-      const now = await label.innerText();
-      if (now !== last) [last, since] = [now, Date.now()];
-      return Date.now() - since;
-    }, { timeout: 20_000, intervals: [100] })
-    .toBeGreaterThan(2000);
 }
 /** Open-Meteo's own words: an hourly limit is not worth waiting for, so the app gives up at once */
 const LIMIT = JSON.stringify({ error: true, reason: 'Hourly API request limit exceeded. Please try again in the next hour.' });
